@@ -196,7 +196,10 @@ export async function retryWorkflowRun(
         reuseSucceededSteps: options.resumeFromFailedStep
           ? (originalRun.stepResults as PreviousStepResult[] | null | undefined) ?? []
           : undefined,
-        startMessage: `Workflow execution started (retry of run ${runId})`
+        startMessage: `Workflow execution started (retry of run ${runId})`,
+        // The trigger comes from the original run's stored data; the field
+        // policy in force today is applied to it before any step reads it.
+        triggerFromStoredRun: true
       })
     } catch (error) {
       // A step failure is already recorded on the new run; anything that

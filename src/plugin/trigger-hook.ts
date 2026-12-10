@@ -1,9 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
-import type { WorkflowsPluginConfig } from './config-types.js'
-
 import { getTransactionID, runAfterCommit, withoutTransaction } from '../core/after-commit.js'
-import { redactTrigger } from '../core/redact-fields.js'
+import { applyTriggerPolicy, getPolicyPlans } from '../core/field-policy.js'
 import { WorkflowExecutor } from '../core/workflow-executor.js'
 import { getPluginConfig } from './get-plugin-config.js'
 import {
@@ -59,15 +57,16 @@ export const createTriggerHook = (config: TriggerConfig) => {
   // the whole Payload instance. Hook args carry req at the top level and, for
   // operation hooks (beforeOperation, me, refresh), also under `args.req`.
   //
-  // With `redactFields.hideFromExpressions` the redacted fields are removed
-  // here already, so neither a condition nor a step input can read them. By
-  // default they stay in this live context and are only removed from what is
-  // stored (see WorkflowExecutor.storedTrigger).
+  // The part of the field policy that holds for live expressions is applied
+  // here already, so neither a condition nor a step input can read those
+  // fields: everything an allowlist does not list, and with
+  // `hideFromExpressions` the denied and hidden fields too. Without that
+  // option denied fields stay in this live context and are only removed
+  // from what is stored (see WorkflowExecutor.storedTrigger).
   const buildContext = (
     args: any,
     firedTrigger: any,
-    payload: Payload,
-    redactFields: WorkflowsPluginConfig['redactFields']
+    payload: Payload
   ) => {
     const trigger = {
       ...toExpressionArgs(args),
@@ -80,9 +79,7 @@ export const createTriggerHook = (config: TriggerConfig) => {
     }
     return {
       steps: {},
-      trigger: redactFields?.hideFromExpressions === true
-        ? redactTrigger(payload, redactFields, trigger)
-        : trigger
+      trigger: applyTriggerPolicy(getPolicyPlans(payload, 'live'), trigger)
     }
   }
 
@@ -184,11 +181,12 @@ export const createTriggerHook = (config: TriggerConfig) => {
           continue
         }
 
-        const context = buildContext(args, firedTrigger, payload, pluginConfig.redactFields)
+        const context = buildContext(args, firedTrigger, payload)
 
         // Evaluate trigger condition if present
         if (firedTrigger.condition) {
           try {
+            executor.warnAboutRemovedFields(workflow, 'trigger condition', [firedTrigger.condition], context)
             const conditionMet = await executor.evaluateCondition(firedTrigger.condition, context)
             if (!conditionMet) {
               logger.debug({

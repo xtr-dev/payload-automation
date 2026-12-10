@@ -22,7 +22,7 @@ export type {
 } from './types/index.js'
 
 // Re-export the full plugin config type from server exports
-export type { WorkflowsPluginConfig } from './plugin/config-types.js'
+export type { FieldPolicyRule, WorkflowsPluginConfig } from './plugin/config-types.js'
 
 // Server-side functions are NOT re-exported here to avoid bundling issues
 // Import server-side functions from the /server export instead

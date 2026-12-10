@@ -6,7 +6,16 @@ import {
   type ExpressionContext
 } from './expression-engine.js'
 import { getTransactionID } from './after-commit.js'
-import { type RedactedCopies, redactStepOutput, redactTrigger } from './redact-fields.js'
+import {
+  applyStepOutputPolicy,
+  applyTriggerPolicy,
+  type EntityKind,
+  getPolicyPlans,
+  type PolicyCopies,
+  type PolicyPlans,
+  type PolicyScope
+} from './field-policy.js'
+import { collectExpressions, findRemovedPaths, shouldCheck, shouldWarn } from './policy-warnings.js'
 import { expectStepOutput, releaseStepOutput } from './step-output-capture.js'
 import {getPluginConfig} from "../plugin/get-plugin-config.js";
 import {WorkflowsPluginConfig} from "../plugin/config-types.js";
@@ -313,6 +322,14 @@ export interface ExecuteOptions {
 
   /** Message of the run's first log entry. Defaults to "Workflow execution started". */
   startMessage?: string
+
+  /**
+   * The context's trigger was read from a stored run instead of built from
+   * live hook arguments. The whole field policy is then applied to it before
+   * anything reads it, which also covers a run stored before the policy was
+   * configured. `retryWorkflowRun` sets this.
+   */
+  triggerFromStoredRun?: boolean
 }
 
 const relationId = (value: PreviousStepResult['step']): number | string | undefined => {
@@ -328,12 +345,15 @@ export class WorkflowExecutor {
   // than in process-wide shared state because an execution context never
   // leaves the executor (and so the copy of this module) that created it.
   private stepContextOwners = new WeakMap<ExecutionContext, Map<string, string>>()
-  // Redacted copies of the trigger's documents (see `redactFields`), by the
+  // Cleaned copies of the trigger's documents (see the field policy), by the
   // original object. Step data is checked against it, so a document that an
   // expression copied whole into a step input is replaced by its copy.
-  private redactedCopies: RedactedCopies = new WeakMap()
-  // The redacted version of each trigger context this executor has stored.
+  private redactedCopies: PolicyCopies = new WeakMap()
+  // The cleaned version of each trigger context this executor has stored.
   private redactedTriggers = new WeakMap<object, Record<string, unknown>>()
+  // Contexts whose trigger came from a stored run (queued and retried runs)
+  // and so already had the whole policy applied, unlike a live hook trigger.
+  private storedTriggerContexts = new WeakSet<ExecutionContext>()
 
   constructor(
     private payload: Payload,
@@ -537,6 +557,7 @@ export class WorkflowExecutor {
    * written to the context any more: the run has already been recorded.
    */
   private async executeStep(
+    workflow: PayloadWorkflow,
     step: ResolvedStep,
     context: ExecutionContext,
     req: PayloadRequest,
@@ -562,6 +583,14 @@ export class WorkflowExecutor {
       stepType: step.stepType,
       stepIndex: step.stepIndex
     }, 'Executing step')
+
+    this.warnAboutRemovedFields(
+      workflow,
+      `step "${step.slug}"`,
+      () => [...(step.condition ? [step.condition] : []), ...collectExpressions(step.config)],
+      context,
+      run
+    )
 
     // A resumed step already passed its condition before its first attempt.
     if (step.condition && !resume) {
@@ -639,13 +668,12 @@ export class WorkflowExecutor {
           }
 
           result.status = 'succeeded'
-          // The wrapped task handler has already removed redacted fields from
+          // The wrapped task handler has already applied the field policy to
           // the output (see step-output-capture.ts); this covers a handler
           // the plugin could not wrap. The cleaned output is also what later
           // steps see as `steps.<slug>.output`.
-          result.output = redactStepOutput(
-            this.payload,
-            this.config.redactFields,
+          result.output = applyStepOutputPolicy(
+            this.policyPlans('stored'),
             resolvedInput,
             this.sanitizeStepData(output)
           )
@@ -988,21 +1016,104 @@ export class WorkflowExecutor {
   }
 
   /**
-   * The trigger context as it may be stored: without the fields the
-   * `redactFields` option lists for the trigger's collection or global.
-   * The live context that conditions and step input expressions read keeps
-   * them, so a step can still be given such a field by naming it.
+   * The compiled field policy this executor applies, or undefined without
+   * one. Everything in the executor that applies the policy gets its plans
+   * here, so a policy chosen per run would only have to be returned from
+   * this method.
+   */
+  private policyPlans(scope: PolicyScope): PolicyPlans | undefined {
+    return getPolicyPlans(this.payload, scope)
+  }
+
+  /**
+   * The trigger context as it may be stored: with the whole field policy
+   * applied to its documents. The live context that conditions and step
+   * input expressions read keeps the fields of a denylist (unless
+   * `hideFromExpressions`), so a step can still be given such a field by
+   * naming it.
    */
   private storedTrigger(trigger: ExecutionContext['trigger']): ExecutionContext['trigger'] {
-    if (!this.config.redactFields || trigger === null || typeof trigger !== 'object') {
+    const plans = this.policyPlans('stored')
+    if (!plans || trigger === null || typeof trigger !== 'object') {
       return trigger
     }
     let redacted = this.redactedTriggers.get(trigger)
     if (!redacted) {
-      redacted = redactTrigger(this.payload, this.config.redactFields, trigger, this.redactedCopies)
+      redacted = applyTriggerPolicy(plans, trigger, this.redactedCopies)
       this.redactedTriggers.set(trigger, redacted)
     }
     return redacted
+  }
+
+  /**
+   * Replace the trigger of a context that was read from a stored run by its
+   * version under the current field policy. Stored trigger data normally had
+   * the policy applied when it was written; applying it again covers runs
+   * stored before the policy was configured or under an older one.
+   */
+  private useStoredTrigger(context: ExecutionContext): void {
+    context.trigger = applyTriggerPolicy(this.policyPlans('stored'), context.trigger)
+    this.storedTriggerContexts.add(context)
+  }
+
+  /**
+   * Warn when an expression reads a field that the field policy removes
+   * from what the expression sees (see policy-warnings.ts). Such a read
+   * yields nothing instead of failing, so without a warning the mistake
+   * only shows as a step that received an empty value.
+   *
+   * `place` says where in the workflow the expressions are. Each place of a
+   * workflow version is checked once per process, and each path is reported
+   * once per workflow: to the server log and, when the check happens inside
+   * a run, to that run's logs.
+   */
+  public warnAboutRemovedFields(
+    workflow: { id: number | string; name?: string; updatedAt?: unknown },
+    place: string,
+    expressions: (() => string[]) | string[],
+    context: ExecutionContext,
+    run?: Pick<RunState, 'logs'>
+  ): void {
+    const outputPlans = this.policyPlans('stored')
+    if (!outputPlans) {
+      return
+    }
+    const stored = this.storedTriggerContexts.has(context)
+    const trigger = context.trigger ?? {}
+    const triggerEntity: { kind: EntityKind; slug: string } | undefined = typeof trigger.collection === 'string'
+      ? { kind: 'collection', slug: trigger.collection }
+      : typeof trigger.global === 'string'
+        ? { kind: 'global', slug: trigger.global }
+        : undefined
+    // What an expression can read depends on the trigger's collection and on
+    // whether the trigger is live, so those are part of what was checked.
+    const checkKey = [
+      workflow.id,
+      String(workflow.updatedAt ?? ''),
+      place,
+      triggerEntity ? `${triggerEntity.kind}:${triggerEntity.slug}` : '',
+      stored ? 'stored' : 'live'
+    ].join('|')
+    if (!shouldCheck(this.payload, checkKey)) {
+      return
+    }
+    const warnings = findRemovedPaths(typeof expressions === 'function' ? expressions() : expressions, {
+      outputPlans,
+      stepCollection: (slug) => {
+        const collection = (context.steps[slug] as { input?: { collectionSlug?: unknown } } | undefined)?.input?.collectionSlug
+        return typeof collection === 'string' ? collection : undefined
+      },
+      triggerEntity,
+      triggerPlans: stored ? outputPlans : this.policyPlans('live')
+    })
+    for (const warning of warnings) {
+      if (!shouldWarn(this.payload, workflow.id, warning.path)) {
+        continue
+      }
+      const message = `Workflow "${workflow.name ?? String(workflow.id)}", ${place}, ${warning.message}`
+      this.logger.warn({ path: warning.path, workflowId: workflow.id }, message)
+      run?.logs.push({ level: 'warn', message, timestamp: new Date().toISOString() })
+    }
   }
 
   /** Serializes the trigger context for `triggerData` and `inputs` of a run. */
@@ -1190,6 +1301,9 @@ export class WorkflowExecutor {
 
     const resolvedSteps = await this.resolveWorkflowSteps(workflow)
     const queued = this.config.execution?.mode === 'queue' && options.inline !== true
+    if (options.triggerFromStoredRun) {
+      this.useStoredTrigger(context)
+    }
 
     const startedAt = Date.now()
     const workflowRun = await this.payload.create({
@@ -1356,6 +1470,7 @@ export class WorkflowExecutor {
       steps: {},
       trigger: (workflowRun.triggerData as ExecutionContext['trigger'] | null) ?? {}
     }
+    this.useStoredTrigger(context)
 
     await this.runSteps(workflow, context, req, startedRun, resolvedSteps, firedTriggerId, {
       canDefer: true,
@@ -1614,10 +1729,15 @@ export class WorkflowExecutor {
               startedAt: now,
               completedAt: now,
               duration: 0,
-              // Results stored before secret stripping existed may still
-              // carry secrets, so clean them again before reuse.
+              // Results stored before secret stripping existed, or under an
+              // older field policy, may still carry what is removed today,
+              // so clean them again before reuse.
               input: this.sanitizeStepData(reusable.input ?? undefined),
-              output: this.sanitizeStepData(reusable.output ?? {})
+              output: applyStepOutputPolicy(
+                this.policyPlans('stored'),
+                reusable.input,
+                this.sanitizeStepData(reusable.output ?? {})
+              )
             }
             this.setStepContext(context, step, {
               state: 'succeeded',
@@ -1642,7 +1762,7 @@ export class WorkflowExecutor {
 
           let result: StepResult
           try {
-            result = await this.executeStep(step, context, req, jobMeta, run, resume)
+            result = await this.executeStep(workflow, step, context, req, jobMeta, run, resume)
           } catch (error) {
             // executeStep reports failed attempts in its result; this is an
             // error outside an attempt (e.g. while resolving the input).
@@ -1910,6 +2030,7 @@ export class WorkflowExecutor {
     if (!expression) {
       return false
     }
+    this.warnAboutRemovedFields(workflow, 'discardRunWhen', [expression], context)
     if (stepResults.some((result) => result.status === 'failed')) {
       return false
     }
