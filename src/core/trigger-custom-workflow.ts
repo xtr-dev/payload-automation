@@ -1,6 +1,8 @@
 import type { Payload, PayloadRequest } from 'payload'
 
+import { getPluginConfig } from '../plugin/get-plugin-config.js'
 import { initializeLogger } from '../plugin/logger.js'
+import { deferUntilCommitted } from './after-commit.js'
 import { type PayloadWorkflow, WorkflowExecutor } from './workflow-executor.js'
 
 export interface CustomTriggerOptions {
@@ -11,7 +13,10 @@ export interface CustomTriggerOptions {
 
   /**
    * Optional PayloadRequest to use for the workflow execution
-   * If not provided, a minimal request will be created
+   * If not provided, a minimal request will be created.
+   *
+   * When the request is part of an open database transaction, the workflows
+   * start once that transaction has committed; see `TriggerResult.deferred`.
    */
   req?: PayloadRequest
 
@@ -35,6 +40,31 @@ export interface CustomTriggerOptions {
 
 export interface TriggerResult {
   /**
+   * Only on a deferred result (`deferred: true`). Settles when the transaction
+   * of the `req` that was passed in has ended:
+   * - resolves to the result of the run (a `TriggerResult` with the real
+   *   `runId` and the final `status`) after the commit, once the last step is
+   *   done;
+   * - resolves to `null` when the transaction was rolled back or its commit
+   *   failed. No run was started or stored.
+   * - rejects when the run could not be created after the commit, where a
+   *   call outside a transaction would have thrown. Ignoring the promise is
+   *   safe: the rejection is logged and never counts as unhandled.
+   *
+   * The adapter's `commitTransaction` itself waits for the run, so right
+   * after the commit this promise is already settled.
+   */
+  completion?: Promise<null | TriggerResult>
+  /**
+   * `true` when the call was made with a `req` that is part of an open
+   * database transaction (and the plugin runs workflows inline). The steps
+   * cannot run inside that transaction, so nothing has happened yet: the run
+   * is created and executed when the transaction commits, and not at all
+   * when it is rolled back. `status` is `'triggered'`, `runId` is an empty
+   * string because no run exists yet, and `completion` gives the outcome.
+   */
+  deferred?: boolean
+  /**
    * `true` when the run finished and was deleted from `workflow-runs`
    * because the workflow's `discardRunWhen` expression was true. `runId` then
    * refers to a run that is no longer stored.
@@ -48,9 +78,36 @@ export interface TriggerResult {
 }
 
 /**
+ * Whether the plugin records trigger-fired runs as pending and leaves their
+ * steps to the job runner (`execution.mode: 'queue'`).
+ */
+const isQueueMode = (payload: Payload): boolean => getPluginConfig(payload).execution?.mode === 'queue'
+
+/**
+ * What a caller inside an open transaction gets back for a workflow that
+ * starts after the commit. There is no run yet, hence the empty `runId`.
+ */
+const deferredResult = (
+  completion: Promise<null | TriggerResult>,
+  workflowId: string,
+  workflowName: string
+): TriggerResult => ({
+  completion,
+  deferred: true,
+  runId: '',
+  status: 'triggered',
+  workflowId,
+  workflowName
+})
+
+/**
  * Starts every enabled workflow that has a trigger of type **Manual**.
  * Workflows with `enabled: false` are skipped. Resolves to one result per
  * workflow that was started; an empty array when none matched.
+ *
+ * With a `req` that is part of an open database transaction the workflows
+ * start after its commit, and every result is a deferred one (see
+ * `TriggerResult.deferred`).
  *
  * @example
  * ```typescript
@@ -119,83 +176,93 @@ export async function triggerCustomWorkflow(
 
     // Create workflow executor
     const executor = new WorkflowExecutor(payload, logger)
+    const queued = isQueueMode(payload)
 
     // Execute all matching workflows
     const results: TriggerResult[] = []
 
     for (const workflow of workflows.docs) {
-      // Set once the run record exists, so a failed run still reports its id.
-      let createdRunId: number | string | undefined
-      try {
-        // Check if this workflow actually has the custom trigger
-        const triggers = workflow.triggers as Array<{type: string}>
-        const hasMatchingTrigger = triggers?.some(trigger => trigger.type === slug)
+      // Check if this workflow actually has the custom trigger
+      const triggers = workflow.triggers as Array<{type: string}>
+      const hasMatchingTrigger = triggers?.some(trigger => trigger.type === slug)
 
-        if (!hasMatchingTrigger) {
-          continue
-        }
-
-        logger.info({
-          triggerSlug: slug,
-          workflowId: workflow.id.toString(),
-          workflowName: workflow.name
-        }, 'Executing workflow with custom trigger')
-
-        // Create execution context
-        const context = {
-          steps: {},
-          trigger: {
-            type: slug,
-            data,
-            triggeredAt: new Date().toISOString(),
-            user: (user || workflowReq.user) ? {
-              id: (user || workflowReq.user)?.id?.toString(),
-              email: (user || workflowReq.user)?.email
-            } : undefined
-          }
-        }
-
-        // Execute the workflow
-        let discarded = false
-        const runId = await executor.execute(workflow as PayloadWorkflow, context, workflowReq, undefined, {
-          onRunCreated: (id) => {
-            createdRunId = id
-          },
-          onRunDiscarded: () => {
-            discarded = true
-          }
-        })
-
-        results.push({
-          ...(discarded ? { discarded } : {}),
-          runId: runId.toString(),
-          status: 'triggered',
-          workflowId: workflow.id.toString(),
-          workflowName: workflow.name as string
-        })
-
-        logger.info({
-          triggerSlug: slug,
-          workflowId: workflow.id.toString(),
-          workflowName: workflow.name
-        }, 'Workflow executed successfully')
-
-      } catch (error) {
-        logger.error({
-          error: error instanceof Error ? error.message : 'Unknown error',
-          triggerSlug: slug,
-          workflowId: workflow.id.toString(),
-          workflowName: workflow.name
-        }, 'Failed to execute workflow')
-
-        results.push({
-          error: error instanceof Error ? error.message : 'Unknown error',
-          runId: createdRunId?.toString() ?? 'failed',
-          status: 'failed',
-          workflowId: workflow.id.toString(),
-          workflowName: workflow.name as string
-        })
+      if (!hasMatchingTrigger) {
+        continue
       }
+
+      // Create execution context
+      const context = {
+        steps: {},
+        trigger: {
+          type: slug,
+          data,
+          triggeredAt: new Date().toISOString(),
+          user: (user || workflowReq.user) ? {
+            id: (user || workflowReq.user)?.id?.toString(),
+            email: (user || workflowReq.user)?.email
+          } : undefined
+        }
+      }
+
+      const runWorkflow = async (runReq: PayloadRequest): Promise<TriggerResult> => {
+        // Set once the run record exists, so a failed run still reports its id.
+        let createdRunId: number | string | undefined
+        try {
+          logger.info({
+            triggerSlug: slug,
+            workflowId: workflow.id.toString(),
+            workflowName: workflow.name
+          }, 'Executing workflow with custom trigger')
+
+          let discarded = false
+          const runId = await executor.execute(workflow as PayloadWorkflow, context, runReq, undefined, {
+            onRunCreated: (id) => {
+              createdRunId = id
+            },
+            onRunDiscarded: () => {
+              discarded = true
+            }
+          })
+
+          logger.info({
+            triggerSlug: slug,
+            workflowId: workflow.id.toString(),
+            workflowName: workflow.name
+          }, 'Workflow executed successfully')
+
+          return {
+            ...(discarded ? { discarded } : {}),
+            runId: runId.toString(),
+            status: 'triggered',
+            workflowId: workflow.id.toString(),
+            workflowName: workflow.name as string
+          }
+        } catch (error) {
+          logger.error({
+            error: error instanceof Error ? error.message : 'Unknown error',
+            triggerSlug: slug,
+            workflowId: workflow.id.toString(),
+            workflowName: workflow.name
+          }, 'Failed to execute workflow')
+
+          return {
+            error: error instanceof Error ? error.message : 'Unknown error',
+            runId: createdRunId?.toString() ?? 'failed',
+            status: 'failed',
+            workflowId: workflow.id.toString(),
+            workflowName: workflow.name as string
+          }
+        }
+      }
+
+      // Inline steps cannot run inside the caller's open transaction (see
+      // deferUntilCommitted), so the workflow then starts after its commit.
+      // A queued run is only recorded here, and is meant to be stored or
+      // rolled back together with the caller's other writes.
+      const deferred = queued ? undefined : await deferUntilCommitted(payload, req, runWorkflow)
+      results.push(deferred
+        ? deferredResult(deferred.completion, workflow.id.toString(), workflow.name as string)
+        : await runWorkflow(workflowReq))
     }
 
     return results
@@ -224,6 +291,12 @@ export async function triggerCustomWorkflow(
  * throwing: with `status: 'triggered'` when the run succeeded (or, in queue
  * mode, was queued), or with `status: 'failed'`, the step's `error` and the
  * failed run's `runId` when a step failed.
+ *
+ * With a `req` that is part of an open database transaction (the `req` of a
+ * collection hook on Postgres, for example) the run starts after that
+ * transaction's commit and the call resolves right away to a deferred result
+ * (see `TriggerResult.deferred`); its `completion` then follows the rules
+ * above, rejecting where this call would have thrown.
  */
 export async function triggerWorkflowById(
   payload: Payload,
@@ -234,11 +307,9 @@ export async function triggerWorkflowById(
 ): Promise<TriggerResult> {
   const logger = initializeLogger(payload)
 
-  // Set once the run record exists, so a failed run still reports its id.
-  let createdRunId: number | string | undefined
-  let workflowName: string | undefined
-
-  try {
+  // Everything that can refuse the call before a run exists. These errors are
+  // thrown to the caller, also when the run itself is deferred.
+  const prepare = async () => {
     const workflow = await payload.findByID({
       id: workflowId,
       collection: 'workflows',
@@ -248,7 +319,6 @@ export async function triggerWorkflowById(
     if (!workflow) {
       throw new Error(`Workflow ${workflowId} not found`)
     }
-    workflowName = workflow.name as string
 
     // Verify the workflow has the specified custom trigger
     const triggers = workflow.triggers as Array<{ id?: number | string; type: string }>
@@ -262,62 +332,95 @@ export async function triggerWorkflowById(
       throw new Error(`Workflow ${workflowId} is disabled`)
     }
 
-    // Create a minimal request if not provided
-    const workflowReq = req || {
-      context: {},
-      headers: new Headers(),
-      payload
-    } as PayloadRequest
+    return { firedTrigger, workflow }
+  }
 
-    // Create execution context
-    const context = {
-      steps: {},
-      trigger: {
-        type: triggerSlug,
-        data: data || {},
-        triggeredAt: new Date().toISOString()
-      }
-    }
-
-    // Create executor and execute
-    const executor = new WorkflowExecutor(payload, logger)
-    let discarded = false
-    const runId = await executor.execute(workflow as PayloadWorkflow, context, workflowReq, firedTrigger, {
-      onRunCreated: (id) => {
-        createdRunId = id
-      },
-      onRunDiscarded: () => {
-        discarded = true
-      }
-    })
-
-    return {
-      ...(discarded ? { discarded } : {}),
-      runId: runId.toString(),
-      status: 'triggered',
-      workflowId: workflow.id.toString(),
-      workflowName
-    }
-
+  let prepared: Awaited<ReturnType<typeof prepare>>
+  try {
+    prepared = await prepare()
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     logger.error({
-      error: errorMessage,
-      runId: createdRunId,
+      error: error instanceof Error ? error.message : 'Unknown error',
+      runId: undefined,
       triggerSlug,
       workflowId
     }, 'Failed to trigger workflow by ID')
+    throw error
+  }
+  const { firedTrigger, workflow } = prepared
 
-    if (createdRunId === undefined) {
-      throw error
-    }
+  // Create a minimal request if not provided
+  const workflowReq = req || {
+    context: {},
+    headers: new Headers(),
+    payload
+  } as PayloadRequest
 
-    return {
-      error: errorMessage,
-      runId: createdRunId.toString(),
-      status: 'failed',
-      workflowId: String(workflowId),
-      workflowName: workflowName ?? ''
+  // Create execution context
+  const context = {
+    steps: {},
+    trigger: {
+      type: triggerSlug,
+      data: data || {},
+      triggeredAt: new Date().toISOString()
     }
   }
+
+  const executor = new WorkflowExecutor(payload, logger)
+  const workflowIdText = workflow.id.toString()
+  const name = workflow.name as string
+
+  const runWorkflow = async (runReq: PayloadRequest): Promise<TriggerResult> => {
+    // Set once the run record exists, so a failed run still reports its id.
+    let createdRunId: number | string | undefined
+    try {
+      let discarded = false
+      const runId = await executor.execute(workflow as PayloadWorkflow, context, runReq, firedTrigger, {
+        onRunCreated: (id) => {
+          createdRunId = id
+        },
+        onRunDiscarded: () => {
+          discarded = true
+        }
+      })
+
+      return {
+        ...(discarded ? { discarded } : {}),
+        runId: runId.toString(),
+        status: 'triggered',
+        workflowId: workflowIdText,
+        workflowName: name
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error'
+      logger.error({
+        error: errorMessage,
+        runId: createdRunId,
+        triggerSlug,
+        workflowId
+      }, 'Failed to trigger workflow by ID')
+
+      if (createdRunId === undefined) {
+        throw error
+      }
+
+      return {
+        error: errorMessage,
+        runId: createdRunId.toString(),
+        status: 'failed',
+        workflowId: String(workflowId),
+        workflowName: name
+      }
+    }
+  }
+
+  // Inline steps cannot run inside the caller's open transaction (see
+  // deferUntilCommitted), so the workflow then starts after its commit. A
+  // queued run is only recorded here, and is meant to be stored or rolled
+  // back together with the caller's other writes.
+  const deferred = isQueueMode(payload) ? undefined : await deferUntilCommitted(payload, req, runWorkflow)
+  if (deferred) {
+    return deferredResult(deferred.completion, workflowIdText, name)
+  }
+  return await runWorkflow(workflowReq)
 }

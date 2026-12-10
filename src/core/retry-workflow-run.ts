@@ -3,6 +3,7 @@ import type { Payload, PayloadRequest } from 'payload'
 import { createLocalReq } from 'payload'
 
 import { initializeLogger } from '../plugin/logger.js'
+import { deferUntilCommitted } from './after-commit.js'
 import {
   type ExecutionContext,
   type PayloadWorkflow,
@@ -14,6 +15,10 @@ export interface RetryWorkflowRunOptions {
   /**
    * Request to run the retry with. Defaults to a local request without a
    * user, the same as a workflow started from `onInit` or a job.
+   *
+   * When the request is part of an open database transaction, the retry
+   * starts once that transaction has committed and the call resolves to a
+   * placeholder instead of the new run (see `RetriedWorkflowRun`).
    */
   req?: PayloadRequest
 
@@ -31,6 +36,37 @@ export interface RetryWorkflowRunOptions {
    */
   resumeFromFailedStep?: boolean
 }
+
+/** A stored `workflow-runs` document. */
+export type WorkflowRunDocument = { id: number | string; status: string } & Record<string, unknown>
+
+/**
+ * What `retryWorkflowRun` resolves to: the new `workflow-runs` document, or,
+ * when it was called with a `req` that is part of an open database
+ * transaction, a placeholder with `deferred: true`.
+ *
+ * The steps cannot run inside the caller's transaction, so for a deferred
+ * retry no new run exists yet: it is created and executed when the
+ * transaction commits, and not at all when it is rolled back. The placeholder
+ * has `status: 'deferred'`, which no stored run can have, an empty string as
+ * `id`, and none of a run's other fields.
+ */
+export type RetriedWorkflowRun = {
+  /**
+   * Only on a deferred retry. Settles when the transaction has ended:
+   * resolves to the new, finished run after the commit, or to `null` when the
+   * transaction was rolled back or its commit failed (no run was started or
+   * stored). Rejects when the new run could not be created after the commit.
+   * Ignoring the promise is safe: the rejection is logged and never counts
+   * as unhandled.
+   *
+   * The adapter's `commitTransaction` itself waits for the retry, so right
+   * after the commit this promise is already settled.
+   */
+  completion?: Promise<null | WorkflowRunDocument>
+  /** `true` on the placeholder for a retry that starts after the commit. */
+  deferred?: true
+} & WorkflowRunDocument
 
 /**
  * The run statuses `retryWorkflowRun` refuses. Retrying a run that is still
@@ -70,6 +106,12 @@ const relationId = (value: unknown): number | string | undefined => {
  * `status: 'failed'`. It does throw when the original run is missing, still
  * pending or running, or the workflow no longer exists.
  *
+ * With `options.req` inside an open database transaction (the `req` of a
+ * collection hook on Postgres, for example) the retry starts after that
+ * transaction's commit, and the call resolves right away to the placeholder
+ * `{ deferred: true, status: 'deferred', id: '', completion }` (see
+ * `RetriedWorkflowRun`). Await `completion` after the commit for the new run.
+ *
  * @example
  * ```typescript
  * import { retryWorkflowRun } from '@xtr-dev/payload-automation/server'
@@ -82,7 +124,7 @@ export async function retryWorkflowRun(
   payload: Payload,
   runId: number | string,
   options: RetryWorkflowRunOptions = {}
-): Promise<Record<string, unknown> & { id: number | string; status: string }> {
+): Promise<RetriedWorkflowRun> {
   const logger = initializeLogger(payload)
   const req = options.req ?? await createLocalReq({}, payload)
 
@@ -137,35 +179,46 @@ export async function retryWorkflowRun(
   }, 'Retrying workflow run')
 
   const executor = new WorkflowExecutor(payload, logger)
-  let newRunId: number | string | undefined
-  try {
-    await executor.execute(workflow as unknown as PayloadWorkflow, context, req, firedTrigger, {
-      // A retry is an explicit request for a result, so it runs inline even
-      // when the plugin queues trigger-fired runs (execution.mode 'queue').
-      inline: true,
-      // The new run is returned to the caller, so it must still exist when
-      // the workflow would otherwise discard it as idle.
-      keepRun: true,
-      onRunCreated: (id) => {
-        newRunId = id
-      },
-      reuseSucceededSteps: options.resumeFromFailedStep
-        ? (originalRun.stepResults as PreviousStepResult[] | null | undefined) ?? []
-        : undefined,
-      startMessage: `Workflow execution started (retry of run ${runId})`
-    })
-  } catch (error) {
-    // A step failure is already recorded on the new run; anything that
-    // happened before the run existed is a real error for the caller.
-    if (newRunId === undefined) {
-      throw error
+
+  const runRetry = async (runReq: PayloadRequest): Promise<WorkflowRunDocument> => {
+    let newRunId: number | string | undefined
+    try {
+      await executor.execute(workflow as unknown as PayloadWorkflow, context, runReq, firedTrigger, {
+        // A retry is an explicit request for a result, so it runs inline even
+        // when the plugin queues trigger-fired runs (execution.mode 'queue').
+        inline: true,
+        // The new run is returned to the caller, so it must still exist when
+        // the workflow would otherwise discard it as idle.
+        keepRun: true,
+        onRunCreated: (id) => {
+          newRunId = id
+        },
+        reuseSucceededSteps: options.resumeFromFailedStep
+          ? (originalRun.stepResults as PreviousStepResult[] | null | undefined) ?? []
+          : undefined,
+        startMessage: `Workflow execution started (retry of run ${runId})`
+      })
+    } catch (error) {
+      // A step failure is already recorded on the new run; anything that
+      // happened before the run existed is a real error for the caller.
+      if (newRunId === undefined) {
+        throw error
+      }
     }
+
+    return await payload.findByID({
+      collection: 'workflow-runs',
+      id: newRunId!,
+      depth: 0,
+      req: runReq
+    }) as WorkflowRunDocument
   }
 
-  return await payload.findByID({
-    collection: 'workflow-runs',
-    id: newRunId!,
-    depth: 0,
-    req
-  }) as Record<string, unknown> & { id: number | string; status: string }
+  // The steps cannot run inside the caller's open transaction (see
+  // deferUntilCommitted), so the retry then starts after its commit.
+  const deferred = await deferUntilCommitted(payload, req, runRetry)
+  if (deferred) {
+    return { completion: deferred.completion, deferred: true, id: '', status: 'deferred' }
+  }
+  return await runRetry(req)
 }

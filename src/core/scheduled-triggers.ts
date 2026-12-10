@@ -5,9 +5,10 @@ import { createLocalReq } from 'payload'
 
 import type { ExecutionContext, PayloadWorkflow } from './workflow-executor.js'
 
+import { getPluginConfig } from '../plugin/get-plugin-config.js'
 import { initializeLogger } from '../plugin/logger.js'
 import { parseSchedule } from '../utils/schedule.js'
-import { getTransactionID } from './after-commit.js'
+import { deferUntilCommitted, getTransactionID } from './after-commit.js'
 import { WorkflowExecutor } from './workflow-executor.js'
 
 /**
@@ -39,6 +40,23 @@ interface ScheduledTriggerDoc {
 
 export interface ScheduledTriggerResult {
   /**
+   * Only on a deferred result (`deferred: true`). Settles when the transaction
+   * of the `req` that was passed in has ended: resolves to the result of the
+   * run after the commit, or to `null` when the transaction was rolled back
+   * or its commit failed (no run was started or stored). Never rejects.
+   */
+  completion?: Promise<null | ScheduledTriggerResult>
+  /**
+   * `true` when `runScheduledTriggers` was called with a `req` that is part
+   * of an open database transaction (and the plugin runs workflows inline).
+   * The steps cannot run inside that transaction, so the run is created and
+   * executed when it commits, and not at all when it is rolled back; the
+   * trigger's claim is rolled back with it, so the occurrence fires again on
+   * a later tick. `status` is `'triggered'`, there is no `runId` yet, and
+   * `completion` gives the outcome.
+   */
+  deferred?: boolean
+  /**
    * `true` when the run finished and was deleted from `workflow-runs`
    * because the workflow's `discardRunWhen` expression was true. `runId` then
    * refers to a run that is no longer stored.
@@ -61,6 +79,10 @@ export interface RunScheduledTriggersOptions {
   /**
    * Request the workflows run with. Defaults to a local request without a
    * user, like the one Payload's job runner passes to tasks.
+   *
+   * When the request is part of an open database transaction, the workflows
+   * start once that transaction has committed; see
+   * `ScheduledTriggerResult.deferred`.
    */
   req?: PayloadRequest
 }
@@ -313,6 +335,7 @@ export const runScheduledTriggers = async (
   })
 
   const executor = new WorkflowExecutor(payload, logger)
+  const queued = getPluginConfig(payload).execution?.mode === 'queue'
 
   for (const { context, trigger } of firing) {
     for (const workflow of workflows) {
@@ -349,41 +372,60 @@ export const runScheduledTriggers = async (
         }
       }
 
-      let runId: number | string | undefined
-      let discarded = false
-      try {
-        runId = await executor.execute(workflow as unknown as PayloadWorkflow, context, req, trigger, {
-          onRunCreated: (id) => {
-            runId = id
-          },
-          onRunDiscarded: () => {
-            discarded = true
-          },
-        })
-        results.push({
-          ...(discarded ? { discarded } : {}),
-          runId,
-          status: 'triggered',
-          triggerId: trigger.id,
-          workflowId: workflow.id,
-        })
-      } catch (error) {
-        logger.error(
-          {
-            error: error instanceof Error ? error.message : 'Unknown error',
+      const runWorkflow = async (runReq: PayloadRequest): Promise<ScheduledTriggerResult> => {
+        let runId: number | string | undefined
+        let discarded = false
+        try {
+          runId = await executor.execute(workflow as unknown as PayloadWorkflow, context, runReq, trigger, {
+            onRunCreated: (id) => {
+              runId = id
+            },
+            onRunDiscarded: () => {
+              discarded = true
+            },
+          })
+          return {
+            ...(discarded ? { discarded } : {}),
+            runId,
+            status: 'triggered',
             triggerId: trigger.id,
             workflowId: workflow.id,
-          },
-          'Scheduled workflow execution failed'
-        )
-        results.push({
-          error: error instanceof Error ? error.message : 'Unknown error',
-          runId,
-          status: 'failed',
-          triggerId: trigger.id,
-          workflowId: workflow.id,
-        })
+          }
+        } catch (error) {
+          logger.error(
+            {
+              error: error instanceof Error ? error.message : 'Unknown error',
+              triggerId: trigger.id,
+              workflowId: workflow.id,
+            },
+            'Scheduled workflow execution failed'
+          )
+          return {
+            error: error instanceof Error ? error.message : 'Unknown error',
+            runId,
+            status: 'failed',
+            triggerId: trigger.id,
+            workflowId: workflow.id,
+          }
+        }
       }
+
+      // Inline steps cannot run inside the caller's open transaction (see
+      // deferUntilCommitted), so the workflow then starts after its commit.
+      // A queued run is only recorded here, and is stored or rolled back
+      // together with the trigger's claim.
+      const deferred = queued ? undefined : await deferUntilCommitted(payload, req, runWorkflow)
+      results.push(
+        deferred
+          ? {
+              completion: deferred.completion,
+              deferred: true,
+              status: 'triggered',
+              triggerId: trigger.id,
+              workflowId: workflow.id,
+            }
+          : await runWorkflow(req)
+      )
     }
   }
 

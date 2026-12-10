@@ -25,7 +25,8 @@ import { getSharedState } from './shared-state.js'
  *   are done. The operation that owns the transaction awaits its commit, so
  *   it still waits for the workflow, as it does without a transaction.
  * - a rollback, or a commit that throws, drops the callbacks: an operation
- *   that did not happen starts no workflow.
+ *   that did not happen starts no workflow. Work that registered an
+ *   `onDropped` handler is told so, so that nothing keeps waiting for it.
  *
  * Deferred work depends on that commit or rollback being seen, so two things
  * keep it from getting lost:
@@ -37,7 +38,11 @@ import { getSharedState } from './shared-state.js'
  *   work (see `watchForUnobservedEnd`).
  */
 
-type Callback = () => Promise<void>
+type Callback = {
+  /** Called instead of `run` when the transaction did not commit. */
+  onDropped?: () => void
+  run: () => Promise<void>
+}
 
 type TransactionID = number | string
 
@@ -97,6 +102,24 @@ const takeCallbacks = (payload: Payload, id: unknown): Callback[] => {
 }
 
 /**
+ * Tells the callbacks of a transaction that did not commit that they will
+ * never run. A handler that throws must not hide the rollback or the commit
+ * error it is called for, so its error is only logged.
+ */
+const dropCallbacks = (payload: Payload, callbacks: Callback[]): void => {
+  for (const callback of callbacks) {
+    try {
+      callback.onDropped?.()
+    } catch (error) {
+      payload.logger.error(
+        { error: describeError(error) },
+        'Could not report that work deferred until after a database transaction was dropped'
+      )
+    }
+  }
+}
+
+/**
  * Runs deferred callbacks one after another. The transaction has ended by
  * now, so a failing callback is logged instead of thrown: it must not make
  * the operation that owned the transaction look failed.
@@ -104,7 +127,7 @@ const takeCallbacks = (payload: Payload, id: unknown): Callback[] => {
 const runCallbacks = async (payload: Payload, callbacks: Callback[]): Promise<void> => {
   for (const callback of callbacks) {
     try {
-      await callback()
+      await callback.run()
     } catch (error) {
       payload.logger.error(
         { error: describeError(error) },
@@ -188,9 +211,15 @@ const wrapAdapter = (payload: Payload): void => {
     const id = incomingID instanceof Promise ? await incomingID : incomingID
     const callbacks = takeCallbacks(payload, id)
     const wasOpen = callbacks.length > 0 && isOpenTransaction(db, String(id))
-    // When this throws, the callbacks taken above are dropped with it.
-    await commit.call(this, id)
+    try {
+      await commit.call(this, id)
+    } catch (error) {
+      // Nothing was committed, so the callbacks taken above never run.
+      dropCallbacks(payload, callbacks)
+      throw error
+    }
     if (!wasOpen) {
+      dropCallbacks(payload, callbacks)
       return
     }
     await runCallbacks(payload, callbacks)
@@ -198,8 +227,12 @@ const wrapAdapter = (payload: Payload): void => {
 
   db.rollbackTransaction = async function (incomingID) {
     const id = incomingID instanceof Promise ? await incomingID : incomingID
-    takeCallbacks(payload, id)
-    await rollback.call(this, id)
+    const callbacks = takeCallbacks(payload, id)
+    try {
+      await rollback.call(this, id)
+    } finally {
+      dropCallbacks(payload, callbacks)
+    }
   }
 
   Object.defineProperty(db, WRAPPED, { enumerable: false, value: true })
@@ -243,10 +276,17 @@ export const getTransactionID = async (req: PayloadRequest): Promise<Transaction
 }
 
 /**
- * Registers `callback` to run after transaction `transactionID` has
- * committed. It never runs when the transaction is rolled back.
+ * Registers `run` to run after transaction `transactionID` has committed. It
+ * never runs when the transaction is rolled back or its commit fails;
+ * `onDropped` is called then instead.
  */
-export const runAfterCommit = (payload: Payload, transactionID: TransactionID, callback: Callback): void => {
+export const runAfterCommit = (
+  payload: Payload,
+  transactionID: TransactionID,
+  run: () => Promise<void>,
+  onDropped?: () => void
+): void => {
+  const callback: Callback = { onDropped, run }
   wrapAdapter(payload)
   let pending = callbacksByPayload.get(payload)
   if (!pending) {
@@ -273,4 +313,63 @@ export const withoutTransaction = (req: PayloadRequest): PayloadRequest => {
   const isolated = isolateObjectProperty(req, 'transactionID')
   delete isolated.transactionID
   return isolated
+}
+
+/**
+ * Postpones `work` until the transaction `req` is part of has committed, for
+ * callers that hand the outcome back to their own caller.
+ *
+ * Returns `undefined`, without calling `work`, when `req` is missing or is
+ * not part of a transaction: there is nothing to wait for and the caller runs
+ * the work itself. Otherwise `work` is registered with `runAfterCommit` and
+ * gets a request without the transaction (see `withoutTransaction`), and the
+ * returned `completion`:
+ * - resolves to what `work` returned, after the commit;
+ * - resolves to `null` when the transaction was rolled back or its commit
+ *   failed, in which case `work` never ran;
+ * - rejects with the error `work` threw.
+ *
+ * The result is wrapped in an object because an async function cannot return
+ * a promise without waiting for it.
+ */
+export const deferUntilCommitted = async <T>(
+  payload: Payload,
+  req: PayloadRequest | undefined,
+  work: (req: PayloadRequest) => Promise<T>
+): Promise<{ completion: Promise<null | T> } | undefined> => {
+  if (!req) {
+    return undefined
+  }
+  const transactionID = await getTransactionID(req)
+  if (transactionID === undefined) {
+    return undefined
+  }
+
+  let resolve!: (value: null | T) => void
+  let reject!: (reason: unknown) => void
+  const completion = new Promise<null | T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  // A caller is free to ignore `completion`. Without a handler of its own a
+  // rejection would count as unhandled and end the Node.js process; callers
+  // that do await `completion` still receive the rejection.
+  completion.catch(() => {})
+
+  runAfterCommit(
+    payload,
+    transactionID,
+    async () => {
+      try {
+        resolve(await work(withoutTransaction(req)))
+      } catch (error) {
+        reject(error)
+        // Rethrown so the commit wrapper logs it like any failed callback.
+        throw error
+      }
+    },
+    () => resolve(null)
+  )
+
+  return { completion }
 }

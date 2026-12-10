@@ -389,9 +389,33 @@ const results = await triggerCustomWorkflow(payload, { data: { source: 'import' 
 
 `triggerCustomWorkflow` only starts workflows with a **Manual** trigger. Trigger types are fixed (collection hook, global hook, scheduled, webhook, manual); there are no custom trigger types. To give a group of workflows their own event, give them a manual trigger and tell them apart with a trigger `condition` on the data you pass, for example `trigger.data.source = "import"`.
 
-Call both outside a database transaction. They run the steps before they return, so they cannot wait for a commit: on Postgres, passing a `req` that belongs to an open transaction (the `req` of a collection hook, for example) makes every step fail, because Payload's job runner cannot see the step's job until that transaction commits. Leave `req` out there, or use `execution.mode: 'queue'`.
-
 `triggerWorkflowById` throws, without creating a run, when the workflow doesn't exist, has no trigger of that type, or is disabled. Once a run exists it resolves to `{ status: 'triggered' | 'failed', runId, workflowId, workflowName, error?, discarded? }` instead of throwing (`discarded` is explained under [Keeping Idle Runs Out of the History](#keeping-idle-runs-out-of-the-history)).
+
+### Inside a database transaction
+
+Both functions take a `req` (`triggerWorkflowById(payload, id, type, data, req)`, `triggerCustomWorkflow(payload, { req })`). When that `req` is part of an open database transaction, for example the `req` of a collection hook on Postgres, the steps cannot run before the call returns: every step is a Payload job, and Payload's job runner cannot use a job that an open transaction has written. The workflow then starts when the transaction has committed, like a [hook-triggered workflow](#hooks-and-database-transactions), and the call resolves right away to a deferred result:
+
+```typescript
+const result = await triggerWorkflowById(payload, workflowId, 'manual', { orderId }, req)
+// { deferred: true, status: 'triggered', runId: '', workflowId, workflowName, completion }
+
+if (result.deferred) {
+  // After the transaction has ended:
+  const outcome = await result.completion
+  // null: the transaction was rolled back, no run was started or stored.
+  // Otherwise the usual result, with the real runId and status 'triggered' or 'failed'.
+}
+```
+
+- `runId` is an empty string, because no run exists yet, and `status: 'triggered'` only says the workflow was accepted. Use `completion` for the outcome.
+- Do not await `completion` before the transaction has ended: it only settles after the commit or rollback. In a hook, the operation that owns the transaction commits after your hook returns, so awaiting it inside the hook never finishes.
+- The commit itself waits for the run (`payload.db.commitTransaction`, or the operation that owns the transaction), so the operation still returns after the last step.
+- `completion` rejects only where the direct call would have thrown after its checks: when the run could not be created. You can ignore the promise; a rejection is logged and never becomes an unhandled rejection.
+- The checks that throw (unknown workflow, no trigger of that type, disabled) still throw from the call itself.
+- With `execution.mode: 'queue'` nothing is deferred: the `pending` run and its job are written inside your transaction, and the result is the same as outside a transaction.
+- Without a `req`, or with a `req` that has no transaction, nothing changes: the steps run before the call returns and the result has no `deferred` or `completion`.
+
+`runScheduledTriggers(payload, { req })` and `retryWorkflowRun(payload, runId, { req })` defer in the same way. `runScheduledTriggers` returns results with `deferred: true` and `completion`, without a `runId`; when the transaction is rolled back the trigger's claim is rolled back too, so the occurrence fires on a later tick. For `retryWorkflowRun` see [Retrying a Run](#retrying-a-run). `WorkflowExecutor.execute` does not defer: call it with a request outside a transaction.
 
 ## Execution Tracking
 
@@ -447,6 +471,8 @@ const resumed = await retryWorkflowRun(payload, failedRunId, { resumeFromFailedS
 ```
 
 With `resumeFromFailedStep`, a succeeded step is only reused when it is at the same position, references the same step document and has the same slug as in the original run (runs stored before step results recorded their slug skip the slug check). The retry uses the workflow's current definition and does not check the trigger condition again. It refuses runs that are still `pending` or `running`, and always runs inline, also with `execution: { mode: 'queue' }`.
+
+With `options.req` inside an open database transaction the retry starts when that transaction has committed (see [Inside a database transaction](#inside-a-database-transaction)). The call then resolves to a placeholder instead of a run: `{ deferred: true, status: 'deferred', id: '', completion }`. After the transaction has ended, `completion` resolves to the new run, or to `null` when the transaction was rolled back.
 
 ## Seeding Template Workflows
 
@@ -584,6 +610,10 @@ workflowsPlugin({
 Read-only (seeded) workflows, and the triggers and steps they reference, can't be updated or deleted through the API. An `update` or `delete` override doesn't lift that lock: the plugin ANDs it with your function.
 
 ## Upgrading
+
+### Starting a workflow from code inside a transaction
+
+`triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun` and `runScheduledTriggers` called with a `req` that is part of an open database transaction (Postgres, a MongoDB replica set, SQLite with `transactionOptions`) now start the workflow when that transaction has committed, and return a result with `deferred: true` and a `completion` promise (see [Inside a database transaction](#inside-a-database-transaction)). Before, such a call failed its first step on Postgres and on a MongoDB replica set, and never returned on SQLite. Code that reads `runId`, or the returned run of `retryWorkflowRun`, right after such a call must read it from `completion` instead. Calls without a `req`, with a `req` outside a transaction, or in queue mode behave as before. No schema change.
 
 ### Workflows triggered inside a transaction run after the commit
 
