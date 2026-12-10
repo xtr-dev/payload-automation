@@ -379,6 +379,33 @@ describe('an allowlist', () => {
     expect(Object.keys(cleaned as object)).not.toContain('accessToken')
   })
 
+  it('keeps the draft state of a document, in a populated document too', () => {
+    const plans = plansFor(allowOrders)
+
+    expect(applyDocumentPolicy(plans, 'collection', 'orders', order({ _status: 'draft' }))).toMatchObject({ _status: 'draft' })
+    const payment = applyDocumentPolicy(plans, 'collection', 'payments', { id: 9, order: order({ _status: 'published' }) }) as any
+    expect(payment.order._status).toBe('published')
+    expect(payment.order).not.toHaveProperty('accessToken')
+    // Reading it is not reported as a field the policy removes.
+    expect(findRemovedField(plans, 'collection', 'orders', ['_status'])).toBeUndefined()
+  })
+
+  it('applies a path through a relationship in addition to the rule of the related collection', () => {
+    const customer = { id: 3, name: 'Ada', createdAt: 'c', email: 'ada@example.com', vatNumber: 'NL1' }
+    const through = (customers: Options['fieldPolicy']) => applyDocumentPolicy(
+      plansFor({ fieldPolicy: { collections: { orders: { allow: ['number', 'customer.email'] }, ...customers?.collections } } }),
+      'collection',
+      'orders',
+      order({ customer })
+    ) as any
+
+    // The path narrows the populated customer; its row id stays.
+    expect(through(undefined).customer).toEqual({ id: 3, email: 'ada@example.com' })
+    // The customers rule still removes what it lists.
+    expect(through({ collections: { customers: { deny: ['email'] } } }).customer).toEqual({ id: 3 })
+    expect(through({ collections: { customers: { allow: ['name'] } } }).customer).toEqual({ id: 3 })
+  })
+
   it('holds in the live scope too', () => {
     const cleaned = applyDocumentPolicy(plansFor(allowOrders, 'live'), 'collection', 'orders', order())
 

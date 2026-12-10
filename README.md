@@ -361,7 +361,7 @@ workflowsPlugin({
 
 | | `{ allow: [...] }` | `{ deny: [...] }` |
 |---|---|---|
-| Fields workflows see | The listed ones, plus `id`, `createdAt` and `updatedAt` (in array rows and blocks: `id` and `blockType`). Everything else is absent: the key is not there. | All but the listed ones. |
+| Fields workflows see | The listed ones, plus `id`, `createdAt`, `updatedAt` and, on a collection with drafts, `_status` (in array rows and blocks: `id` and `blockType`). Everything else is absent: the key is not there. | All but the listed ones. |
 | Stored runs, step inputs that copy a document, step outputs, job logs | Unlisted fields are absent. | Listed fields are absent. |
 | Conditions and step inputs of a run (the live context) | Unlisted fields are absent, always. | With `execution.mode: 'inline'` a condition or step input can still read a denied field of the trigger document by naming it, `{{trigger.doc.accessToken}}`; that value is then an ordinary step input and stored as one. Set `hideFromExpressions: true` to remove denied fields here too. In `queue` mode and in a run started by `retryWorkflowRun`, steps read the stored trigger data and never see them. |
 
@@ -373,6 +373,19 @@ workflowsPlugin({
 ### Where a rule applies
 
 A rule belongs to the collection, not to the place a document enters the workflow. The plugin follows the Payload config from the document it is given into every document populated inside it, through relationship, upload and join fields (single, `hasMany` and polymorphic; inside groups, arrays, blocks, tabs and localized fields; and uploads, relationships and internal links embedded in rich text), to any depth, and applies each collection's own rule to each document it finds. A read-document step on `payments` with `depth: 1` therefore returns the payment's order without the fields the `orders` rule removes.
+
+A path can also be written through a relationship field: `customer.email` in the rule of `orders`. It applies to the customer when the order holds the populated document instead of an id, and it applies in addition to the `customers` rule, never instead of it:
+
+```typescript
+fieldPolicy: {
+  collections: {
+    orders: { allow: ['number', 'customer.email'] },
+    customers: { deny: ['email'] },
+  },
+}
+```
+
+Here `trigger.doc.customer` of an order keeps only its `id`: the `orders` rule narrows the populated customer to `email`, and the `customers` rule then removes `email`. With `orders: { allow: ['number', 'customer'] }` the populated customer keeps every field the `customers` rule leaves. Under an allowlist a populated document narrowed this way keeps its `id` but not `createdAt`, `updatedAt` or `_status`, unless the path lists them. A path through a relationship has no effect on a customer the workflow reaches another way (a read-document step on `customers`, a relationship from another collection); to hide a field of a customer everywhere, put it in the `customers` rule.
 
 | Where | What is cleaned |
 |---|---|
