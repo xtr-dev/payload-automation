@@ -272,8 +272,9 @@ export type WorkflowsPluginConfig<
      * collection or global, either of two kinds:
      *
      * - `{ allow: [...] }`: an allowlist. Workflows see only the listed
-     *   fields of that collection, plus `id`, `createdAt` and `updatedAt`
-     *   (and, inside arrays and blocks, each row's `id` and `blockType`).
+     *   fields of that collection, plus `id`, `createdAt`, `updatedAt` and
+     *   the draft state `_status` (and, inside arrays and blocks, each row's
+     *   `id` and `blockType`).
      *   Every other field is absent, also ones added to the collection later:
      *   absent from trigger and step conditions, from step inputs and
      *   outputs, from stored runs and from job logs. For collections that
@@ -297,6 +298,9 @@ export type WorkflowsPluginConfig<
      * built-in document steps, and to every document populated inside those
      * through a relationship, upload or join field (also inside groups,
      * arrays, blocks, tabs, localized fields and rich text), to any depth.
+     * A path written through a relationship field (`'customer.email'` in the
+     * rule of `orders`) narrows the populated document to that path, and the
+     * rule of the document's own collection (`customers`) applies as well.
      *
      * - `hiddenFields: true`: for every collection and global, also leave
      *   out the fields its config restricts: `hidden: true`, or any

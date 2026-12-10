@@ -104,9 +104,12 @@ export interface PolicyPlans {
 /**
  * Keys an allowlist never removes from a document: without the id nothing
  * can refer to the document, and the timestamps are what conditions such as
- * "changed since" compare. `globalType` identifies a global.
+ * "changed since" compare. `globalType` identifies a global. `_status` is
+ * the draft/published state Payload adds to a collection with drafts; it is
+ * not a field of the host's config, and a workflow that acts on publishing
+ * (`trigger.doc._status = "published"`) cannot work without it.
  */
-const DOCUMENT_KEEP: ReadonlySet<string> = new Set(['createdAt', 'globalType', 'id', 'updatedAt'])
+const DOCUMENT_KEEP: ReadonlySet<string> = new Set(['_status', 'createdAt', 'globalType', 'id', 'updatedAt'])
 
 /**
  * Keys an allowlist never removes below the document: the id of an array row
