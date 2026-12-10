@@ -3,6 +3,63 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "0.7.1",
+      "date": "2026-12-10",
+      "commit": "6b0745f",
+      "breaking": false,
+      "groups": {
+        "fixes": [
+          {
+            "type": "fix",
+            "scope": "triggers",
+            "description": "start workflows triggered from code after the caller's transaction commits (#81)",
+            "commit": "6b0745f",
+            "hash": "6b0745f9aaabee736b2fc92ab0d92005aec9c388",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": "triggers",
+            "description": "run hook-triggered workflows on databases without transactions (#83)",
+            "commit": "3e046db",
+            "hash": "3e046db713d4f5d80ef8cdba0d8a824545048933",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "other": [
+          {
+            "type": "test",
+            "scope": "steps",
+            "description": "make the read-document no-match query independent of the database adapter (#82)",
+            "commit": "2dac3f5",
+            "hash": "2dac3f57c8aa52a440fb089d38bea6358bcc95e2",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.7.0",
       "date": "2026-12-10",
       "commit": "5f326db",

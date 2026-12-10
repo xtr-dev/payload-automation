@@ -2,6 +2,15 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.7.1](https://github.com/xtr-dev/payload-automation/compare/v0.7.0...v0.7.1) - 2026-12-10
+
+### Fixes
+- **triggers:** start workflows triggered from code after the caller's transaction commits ([#81](https://github.com/xtr-dev/payload-automation/issues/81)) ([6b0745f](https://github.com/xtr-dev/payload-automation/commit/6b0745f9aaabee736b2fc92ab0d92005aec9c388))
+- **triggers:** run hook-triggered workflows on databases without transactions ([#83](https://github.com/xtr-dev/payload-automation/issues/83)) ([3e046db](https://github.com/xtr-dev/payload-automation/commit/3e046db713d4f5d80ef8cdba0d8a824545048933))
+
+### Other
+- **steps:** make the read-document no-match query independent of the database adapter ([#82](https://github.com/xtr-dev/payload-automation/issues/82)) ([2dac3f5](https://github.com/xtr-dev/payload-automation/commit/2dac3f57c8aa52a440fb089d38bea6358bcc95e2))
+
 ## [0.7.0](https://github.com/xtr-dev/payload-automation/compare/v0.6.1...v0.7.0) - 2026-12-10
 
 ### Breaking
