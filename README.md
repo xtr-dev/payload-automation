@@ -339,36 +339,90 @@ Database schema: scheduled triggers add `timezone` and `last_fired_at` to `autom
 
 ## Keeping Fields Out of Runs
 
-A collection or global hook hands the workflow the document as the Local API reads it: every field, including ones the collection hides from its own readers, such as a token with `access: { read: () => false }`. The run stores that document in `triggerData`, where everyone who may read `workflow-runs` sees it. `redactFields` leaves fields out:
+A hook or a document step hands the workflow documents as the Local API reads them: every field, including ones the collection hides from its own readers, such as a token with `access: { read: () => false }`. Without a policy the run stores those documents, where everyone who may read `workflow-runs` sees them, and an expression can copy any field into another document. `fieldPolicy` gives a collection or global one of two rules:
 
 ```typescript
 workflowsPlugin({
-  redactFields: {
-    // Per collection (or global) slug: dot paths of the fields to leave out.
-    collections: { orders: ['accessToken', 'payment.token', 'items.secret'] },
-    globals: { settings: ['apiSecret'] },
+  fieldPolicy: {
+    collections: {
+      // Allowlist: workflows see only these fields of an order.
+      orders: { allow: ['number', 'status', 'total', 'customer', 'items.sku', 'items.quantity'] },
+      // Denylist: these fields of a customer are kept out of what is stored.
+      customers: { deny: ['vatNumber', 'billing.iban'] },
+    },
+    globals: { settings: { deny: ['apiSecret'] } },
     // Also leave out every field the config itself restricts.
     hiddenFields: true,
   },
 })
 ```
 
-- A path through an array or blocks field applies to every row (`items.secret`). A path to a group, array or named tab removes it whole. Array indexes are not supported.
-- `hiddenFields: true` adds, for every collection and global, the fields with `hidden: true` and the fields with an `access.read` function. The function is not called: a run is read by other people than the one who triggered it, so a field with read access control is left out for everybody. It is off by default because existing workflows may rely on such fields being stored.
+**Which should I use?** An allowlist for a collection that holds secrets: a field added to it later is hidden until you list it, and no expression can read an unlisted field in any mode. A denylist for the odd field in a collection that is otherwise fine to show: everything else keeps working without a list to maintain.
 
-What is removed, for collection hook and global hook triggers:
+| | `{ allow: [...] }` | `{ deny: [...] }` |
+|---|---|---|
+| Fields workflows see | The listed ones, plus `id`, `createdAt` and `updatedAt` (in array rows and blocks: `id` and `blockType`). Everything else is absent: the key is not there. | All but the listed ones. |
+| Stored runs, step inputs that copy a document, step outputs, job logs | Unlisted fields are absent. | Listed fields are absent. |
+| Conditions and step inputs of a run (the live context) | Unlisted fields are absent, always. | With `execution.mode: 'inline'` a condition or step input can still read a denied field of the trigger document by naming it, `{{trigger.doc.accessToken}}`; that value is then an ordinary step input and stored as one. Set `hideFromExpressions: true` to remove denied fields here too. In `queue` mode and in a run started by `retryWorkflowRun`, steps read the stored trigger data and never see them. |
 
-| Where | Effect |
+- Paths use dot notation. A path through an array or blocks field applies to every row (`items.sku`); a path to a group, array, blocks field or named tab covers everything below it. Array indexes are not supported.
+- A collection has one rule. `{ allow, deny }` on the same slug is rejected with an error when the config is built. Collections and globals without a rule are not touched.
+- `hiddenFields: true` adds, for every collection and global, the fields with `hidden: true` and the fields with an `access.read` function. The function is not called: a run is read by other people than the one who triggered it, so a field with read access control is left out for everybody. It wins over an allowlist that names such a field (a warning at startup says so). It is off by default because existing workflows may rely on such fields being stored.
+- `hideFromExpressions: true` removes denied and hidden fields from the live context too. Allowlists do not need it.
+
+### Where a rule applies
+
+A rule belongs to the collection, not to the place a document enters the workflow. The plugin follows the Payload config from the document it is given into every document populated inside it, through relationship, upload and join fields (single, `hasMany` and polymorphic; inside groups, arrays, blocks, tabs and localized fields; and uploads, relationships and internal links embedded in rich text), to any depth, and applies each collection's own rule to each document it finds. A read-document step on `payments` with `depth: 1` therefore returns the payment's order without the fields the `orders` rule removes.
+
+| Where | What is cleaned |
 |---|---|
-| `triggerData`, `inputs` and `context` of the run | The fields are missing from `doc`, `previousDoc`, `originalDoc`, `data`, `args.data`, and from an afterOperation `result`, `result.doc` and `result.docs`. |
-| Step inputs | A document, or part of one, that an expression copies as a whole (`{{trigger.doc}}`, `{{trigger.doc.payment}}`, `{{trigger}}`) reaches the step without the fields. So do the stored `stepResults`, the job in `payload-jobs` and the `debug` log of queued jobs. |
-| Step outputs | For a step whose input has a `collectionSlug` and whose output has `doc` or `docs` (the built-in read, create, update and delete document steps), the fields listed for that collection are removed before Payload logs the output on the job, before it is stored on the run, and before later steps see it. |
+| Collection and global hook triggers | `doc`, `previousDoc`, `originalDoc`, `data`, `args.data`, and an afterOperation `result` (the document itself, or `result.docs`, `result.doc` and `result.user`), in the run's `triggerData`, `inputs` and `context`. |
+| The acting user of a hook trigger | `trigger.req.user`, by the rule of the user's auth collection. |
+| Step inputs | A document, or part of one, that an expression copies as a whole (`{{trigger.doc}}`, `{{trigger.doc.order}}`, `{{trigger}}`). So are the stored `stepResults`, the job in `payload-jobs` and the `debug` log of queued jobs. |
+| Step outputs | For a step whose input has a `collectionSlug` and whose output has `doc` or `docs` (the built-in read, create, update and delete document steps): cleaned before Payload logs the output on the job, before it is stored on the run, and before later steps see it. |
+| Retried and queued runs | The policy in force when the run executes is applied again to the stored trigger data and to step outputs reused by `retryWorkflowRun`, so a run stored before the policy existed does not bring a field back. |
 
-What still works: with the default `execution.mode: 'inline'`, conditions and step inputs are evaluated against the live hook arguments, so a step that needs a redacted field can name it, `{{trigger.doc.accessToken}}`. That value is then an ordinary step input and is stored as one. With `execution.mode: 'queue'`, and in a run started by `retryWorkflowRun`, steps read the stored `triggerData`, so a redacted field is not available to them.
+### Not covered
 
-Set `hideFromExpressions: true` to drop the fields entirely: they are removed from the live context too, and no condition or step input can read them in any mode.
+The plugin can only clean a value when it knows which collection it belongs to. It does not know that for:
 
-Not covered: the `data` of manual, webhook and scheduled triggers (it belongs to no collection), documents of other collections populated into the triggering document through a relationship, the output of custom steps with another shape, and runs stored before the option was set.
+- the `data` of manual, webhook and scheduled triggers, and the `{ id, email }` user of a manual trigger;
+- the output of custom steps and of the HTTP request step. A custom step that returns documents can clean them itself:
+
+  ```typescript
+  import { applyFieldPolicy } from '@xtr-dev/payload-automation/server'
+
+  const { docs } = await req.payload.find({ collection: 'orders', req })
+  return { output: { orders: applyFieldPolicy(req.payload, { collection: 'orders' }, docs) }, state: 'succeeded' }
+  ```
+
+- documents inside a `json` field, and block fields inside rich text;
+- a task whose handler is a module path string: its output is cleaned on the run, but Payload has already logged it on the job;
+- runs stored before the policy was set. They keep what they hold until they are deleted.
+
+A step still acts with full access: a read-document step can query on a hidden field, and an update-document step can write one. The policy only decides what comes back into the workflow.
+
+### Noticing a field that is not there
+
+An expression that reads a removed field does not fail, it gets no value. To make that visible the plugin compares the paths in step conditions, step inputs, trigger conditions and `discardRunWhen` with the policy, and warns once per workflow and path, in the server log and in the `logs` of the run that noticed it:
+
+```
+Workflow "Shop order paid", step "notify", reads "steps.read-payment.output.doc.order.accessToken", which the field policy removes ("accessToken" is not on the allowlist of collection "orders"), so it gets no value
+```
+
+The check reads the expression text, not the data, and runs once per workflow step per process. It follows plain paths from `trigger.doc` (and `previousDoc`, `originalDoc`, `data`) and from `steps.<slug>.output.doc` / `.docs` of document steps. A field reached through a variable, a wildcard, a function or a polymorphic relationship is not noticed.
+
+### `redactFields`
+
+`redactFields` is the earlier form of this option and keeps working unchanged. Each of its lists is a denylist:
+
+```typescript
+redactFields: { collections: { orders: ['accessToken'] }, hiddenFields: true, hideFromExpressions: true }
+// is the same as
+fieldPolicy: { collections: { orders: { deny: ['accessToken'] } }, hiddenFields: true, hideFromExpressions: true }
+```
+
+Both options can be set; denylists for the same slug are merged. A slug with an allowlist in `fieldPolicy` must not also appear in `redactFields`: that is rejected when the config is built. Like every rule, a `redactFields` list applies to documents reached through relationships; in 0.7 it only applied to the document the plugin was handed.
 
 ## Triggering From Code
 
@@ -569,14 +623,22 @@ type WorkflowsPluginConfig = {
   // those users as undefined; conditions still see them. Default: false.
   stripUserData?: boolean
 
-  // Fields of the triggering document to keep out of workflow-runs and
-  // payload-jobs, per collection or global slug, as dot paths. See "Keeping
+  // Which fields of your documents workflows may see: per collection or
+  // global slug, an allowlist or a denylist of dot paths. See "Keeping
   // Fields Out of Runs". Default: none.
+  fieldPolicy?: {
+    collections?: Record<string, { allow: string[] } | { deny: string[] }>
+    globals?: Record<string, { allow: string[] } | { deny: string[] }>
+    hiddenFields?: boolean        // also fields with `hidden: true` or `access.read`
+    hideFromExpressions?: boolean // also hide denied fields from conditions and step inputs
+  }
+
+  // Earlier form of fieldPolicy: every list is a denylist.
   redactFields?: {
     collections?: Record<string, string[]>
     globals?: Record<string, string[]>
-    hiddenFields?: boolean        // also fields with `hidden: true` or `access.read`
-    hideFromExpressions?: boolean // also hide them from conditions and step inputs
+    hiddenFields?: boolean
+    hideFromExpressions?: boolean
   }
 
   // How long (ms) hook handlers cache the list of hook triggers. Edits through
@@ -589,7 +651,7 @@ type WorkflowsPluginConfig = {
 }
 ```
 
-`redactFields` keeps fields of your own collections out of runs, see [Keeping Fields Out of Runs](#keeping-fields-out-of-runs). Independent of `stripUserData` and `redactFields`, auth secrets (`hash`, `salt`, `password`, reset and verification tokens, API keys) are removed from step inputs, outputs and stored runs, and session tokens are never stored. Stripping works on object keys: a scalar you pick out explicitly (`{{trigger.previousDoc.hash}}`) is stored like any value, and a task's own output in its `payload-jobs` log is written by Payload as-is.
+`fieldPolicy` (and its earlier form `redactFields`) keeps fields of your own collections out of runs, see [Keeping Fields Out of Runs](#keeping-fields-out-of-runs). Independent of `stripUserData` and the field policy, auth secrets (`hash`, `salt`, `password`, reset and verification tokens, API keys) are removed from step inputs, outputs and stored runs, and session tokens are never stored. Stripping works on object keys: a scalar you pick out explicitly (`{{trigger.previousDoc.hash}}`) is stored like any value, and a task's own output in its `payload-jobs` log is written by Payload as-is.
 
 ## Access Control
 

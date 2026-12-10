@@ -87,6 +87,14 @@ export type AutomationCollectionSlug =
     | 'workflow-runs'
 
 /**
+ * The field policy of one collection or global: an allowlist or a denylist
+ * of field paths, never both (see `fieldPolicy`).
+ */
+export type FieldPolicyRule =
+  | { allow: string[]; deny?: never }
+  | { allow?: never; deny: string[] }
+
+/**
  * Plugin configuration for the workflows automation plugin.
  */
 export type WorkflowsPluginConfig<
@@ -260,58 +268,66 @@ export type WorkflowsPluginConfig<
     stripUserData?: boolean
 
     /**
-     * Fields of the triggering document that must not end up in
-     * `workflow-runs` or `payload-jobs`.
+     * Which fields of your documents workflows may see. One rule per
+     * collection or global, either of two kinds:
      *
-     * A hook receives the document as the Local API reads it, with every
-     * field, including ones the collection hides from its own readers (for
-     * example a token with `access: { read: () => false }`). Without this
-     * option the whole document is stored in the run's `triggerData`, where
-     * everyone who may read runs can see it.
+     * - `{ allow: [...] }`: an allowlist. Workflows see only the listed
+     *   fields of that collection, plus `id`, `createdAt` and `updatedAt`
+     *   (and, inside arrays and blocks, each row's `id` and `blockType`).
+     *   Every other field is absent, also ones added to the collection later:
+     *   absent from trigger and step conditions, from step inputs and
+     *   outputs, from stored runs and from job logs. For collections that
+     *   hold secrets.
+     * - `{ deny: [...] }`: a denylist. The listed fields are left out of what
+     *   is stored (runs, step inputs that copy a document, step outputs, job
+     *   logs). A condition or step input of an inline run can still read one
+     *   by naming it, unless `hideFromExpressions` is set. For the odd field
+     *   in an otherwise harmless collection.
      *
-     * - `collections` / `globals`: per slug, the paths of the fields to leave
-     *   out, in dot notation (`'accessToken'`, `'payment.token'`). A path
-     *   through an array or blocks field applies to every row
-     *   (`'items.secret'`); a path to a group, array or tab removes it whole.
-     * - `hiddenFields: true`: also leave out every field that the collection
-     *   or global config itself restricts: `hidden: true`, or any
+     * A rule with both `allow` and `deny` is rejected when the config is
+     * built, and so is an allowlist for a slug that `redactFields` also
+     * lists. Collections and globals without a rule are not touched.
+     *
+     * Paths use dot notation (`'payment.method'`). A path through an array
+     * or blocks field applies to every row (`'items.sku'`); a path to a
+     * group, array, blocks field or named tab covers everything below it.
+     *
+     * A rule belongs to the collection, not to the place a document enters
+     * a workflow: it applies to the trigger's document, to the output of the
+     * built-in document steps, and to every document populated inside those
+     * through a relationship, upload or join field (also inside groups,
+     * arrays, blocks, tabs, localized fields and rich text), to any depth.
+     *
+     * - `hiddenFields: true`: for every collection and global, also leave
+     *   out the fields its config restricts: `hidden: true`, or any
      *   `access.read` function. The function is not called, because a run is
-     *   read by other people than the one who triggered it: a field with
-     *   read access control is left out for everybody.
-     * - `hideFromExpressions: true`: also remove the fields from the live
-     *   context, so no trigger condition, step condition or step input can
-     *   read them. Use it for fields no workflow should ever handle.
+     *   read by other people than the one who triggered it. Wins over an
+     *   allowlist that names such a field.
+     * - `hideFromExpressions: true`: remove denied and hidden fields from the
+     *   live context too, so no condition or step input can read them.
+     *   Allowlists always behave this way.
      *
-     * What is cleaned, for a collection or global hook trigger:
-     * - the documents in the trigger (`doc`, `previousDoc`, `originalDoc`,
-     *   `data`, `args.data`, and an afterOperation `result`, `result.doc` and
-     *   `result.docs`) as stored in the run's `triggerData`, `inputs` and
-     *   `context`;
-     * - a step input that copies such a document, or a part of it, as a
-     *   whole (`{{trigger.doc}}`, `{{trigger}}`): the copy the step's job
-     *   receives, and with it `stepResults`, `payload-jobs` and the debug log
-     *   of queued jobs, has the fields removed;
-     * - the output of a step whose input has a `collectionSlug` and whose
-     *   output has `doc` or `docs`, which is the shape of the built-in
-     *   read, create, update and delete document steps: the fields listed
-     *   for that collection are removed before the output is stored or
-     *   passed on to later steps.
+     * Not covered, because the plugin cannot know which collection a value
+     * belongs to: the `data` of manual, webhook and scheduled triggers, and
+     * the output of custom steps and of the HTTP request step. A custom step
+     * that returns documents can call `applyFieldPolicy` on them.
      *
-     * What still works without `hideFromExpressions`: with
-     * `execution.mode: 'inline'`, conditions and step inputs are evaluated
-     * against the live hook arguments, so a step can be given a redacted
-     * field by naming it: `{{trigger.doc.accessToken}}`. That value is then
-     * part of the step's input and stored like any other input. With
-     * `execution.mode: 'queue'`, and when a run is retried with
-     * `retryWorkflowRun`, steps read the stored `triggerData`, so a redacted
-     * field is not available to them at all.
-     *
-     * Not covered: the `data` of manual, webhook and scheduled triggers
-     * (they have no collection), documents nested through a relationship
-     * populated at `depth` > 0, and the output of custom steps that do not
-     * follow the shape above.
-     *
-     * Defaults to no redaction.
+     * Defaults to no policy.
+     */
+    fieldPolicy?: {
+        collections?: { [key in TCollection]?: FieldPolicyRule }
+        globals?: { [key in TGlobal]?: FieldPolicyRule }
+        hiddenFields?: boolean
+        hideFromExpressions?: boolean
+    }
+
+    /**
+     * The earlier form of `fieldPolicy`, kept working as it was: every list
+     * is a denylist. `redactFields.collections.orders: ['accessToken']` is
+     * the same as `fieldPolicy.collections.orders: { deny: ['accessToken'] }`,
+     * and `hiddenFields` and `hideFromExpressions` mean the same in both.
+     * The two options can be used together; a slug that has an allowlist in
+     * `fieldPolicy` must not be listed here.
      */
     redactFields?: {
         collections?: { [key in TCollection]?: string[] }

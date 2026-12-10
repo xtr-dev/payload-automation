@@ -11,6 +11,7 @@ import {
   DEFAULT_SCHEDULED_TRIGGERS_TICK,
   SCHEDULED_TRIGGERS_TASK_SLUG,
 } from '../core/scheduled-triggers.js'
+import { getPolicyPlans, normalizeFieldPolicy } from '../core/field-policy.js'
 import { withStepOutputCapture } from '../core/step-output-capture.js'
 import { allCollectionHooks, allGlobalHooks } from '../triggers/hook-options.js'
 import { WORKFLOW_RUN_TASK_SLUG } from '../core/workflow-executor.js'
@@ -56,6 +57,11 @@ export const workflowsPlugin =
     if (pluginOptions.enabled === false) {
       return config
     }
+
+    // Throws on a field policy that contradicts itself (an allowlist and a
+    // denylist for one collection), so the mistake stops the build instead
+    // of silently picking one of the two.
+    normalizeFieldPolicy(pluginOptions)
 
     applyCollectionsConfig<TSlug>(pluginOptions, config)
 
@@ -295,6 +301,13 @@ export const workflowsPlugin =
 
       const logger = initializeLogger(payload)
       logger.info('Automation plugin initialized')
+
+      // Mistakes in the field policy that only show against the finished
+      // config: a slug that does not exist, an allowlisted field that
+      // `hiddenFields` removes anyway.
+      for (const note of getPolicyPlans(payload, 'stored')?.notes ?? []) {
+        logger.warn(`Field policy: ${note}`)
+      }
 
       const collectionCount = Object.keys(pluginOptions.collectionTriggers || {}).length
       const globalCount = Object.keys(pluginOptions.globalTriggers || {}).length
