@@ -4,7 +4,11 @@
 export { retryWorkflowRun } from '../core/retry-workflow-run.js'
 export { findStepResult } from '../core/step-results.js'
 export type { StepResultIdentity } from '../core/step-results.js'
-export type { RetryWorkflowRunOptions } from '../core/retry-workflow-run.js'
+export type {
+  RetriedWorkflowRun,
+  RetryWorkflowRunOptions,
+  WorkflowRunDocument
+} from '../core/retry-workflow-run.js'
 export {
   runScheduledTriggers,
   SCHEDULED_TRIGGERS_TASK_SLUG
