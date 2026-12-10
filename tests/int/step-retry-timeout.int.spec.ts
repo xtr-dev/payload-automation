@@ -58,14 +58,27 @@ const flakyTask: TaskConfig<string> = {
 
 // Labels of slow-task calls whose handler ran to its end.
 const slowFinished: string[] = []
-/** Succeeds after `ms` milliseconds. */
+
+// A slow step with `hold` does not finish on a clock but when the test lets
+// it: its handler waits for `released`. A test about a step that is still
+// running when the workflow times out then does not depend on how long the
+// database takes to record the timeout.
+let releaseHeldSteps: () => void = () => {}
+let released: Promise<void> = Promise.resolve()
+const holdSlowSteps = () => {
+  released = new Promise<void>((resolve) => {
+    releaseHeldSteps = resolve
+  })
+}
+
+/** Succeeds after `ms` milliseconds, or with `hold` once the test calls `releaseHeldSteps`. */
 const slowTask: TaskConfig<string> = {
   slug: 'slow-step',
   label: 'Slow',
   handler: async ({ input }) => {
-    const { label = 'slow', ms = 0 } = input as { label?: string; ms?: number }
+    const { hold = false, label = 'slow', ms = 0 } = input as { hold?: boolean; label?: string; ms?: number }
     recordCall(label)
-    await wait(ms)
+    await (hold ? released : wait(ms))
     slowFinished.push(label)
     return { output: { slept: ms }, state: 'succeeded' }
   },
@@ -176,9 +189,13 @@ describe('step retries and workflow timeout', () => {
     dbFile = path.join(os.tmpdir(), `payload-automation-retry-${uniqueId()}.db`)
     calls.clear()
     slowFinished.length = 0
+    holdSlowSteps()
   })
 
   afterEach(async () => {
+    // A test that failed before releasing its held step must not leave the
+    // handler waiting while the instance shuts down.
+    releaseHeldSteps()
     await payload?.destroy()
     removeDbFile(dbFile)
   })
@@ -317,7 +334,14 @@ describe('step retries and workflow timeout', () => {
       // Timers may fire a few ms early; anything close to 200 ms shows the wait happened.
       expect(times[1] - times[0]).toBeGreaterThanOrEqual(190)
       expect(times[2] - times[1]).toBeGreaterThanOrEqual(190)
-      expect(times[2] - times[0]).toBeLessThan(3000)
+      // That it waited for the step's own delay, and not for a longer one,
+      // is read from what the run recorded. A limit on the measured time
+      // would also count the database round trips of each attempt, which
+      // take seconds on a busy machine.
+      expect((run.logs ?? []).filter((log) => log.level === 'warn').map((log) => log.message)).toEqual([
+        'Step "flaky" failed on attempt 1 of 3: flaky failure 1. Retrying in 200 ms',
+        'Step "flaky" failed on attempt 2 of 3: flaky failure 2. Retrying in 200 ms',
+      ])
     })
 
     it("does not retry without retryOnFailure under errorHandling 'stop' or 'continue'", async () => {
@@ -425,29 +449,36 @@ describe('step retries and workflow timeout', () => {
     })
   })
 
-  // The durations below are long on purpose. One step attempt costs several
+  // The timeouts below are long on purpose. One step attempt costs several
   // database round trips, which can take hundreds of milliseconds on a busy
-  // machine, and each test needs its timeout to fall inside a specific phase.
+  // machine, and each test needs its timeout to fall inside a specific phase:
+  // the test first checks that the phase was reached (the step's handler was
+  // called), so a machine too slow for that shows up as such. A step that
+  // has to be running when the timeout passes is held until the test
+  // releases it, however long recording the timeout takes.
   describe('workflow timeout', () => {
     it('fails the run and the running step, and ignores the step finishing later', async () => {
       await init()
-      await createWorkflow({ errorHandling: 'stop', timeout: 1500 }, [
-        { slug: 'slow', type: slowTask.slug, config: { label: 'slow', ms: 6000 } },
+      await createWorkflow({ errorHandling: 'stop', timeout: 3000 }, [
+        { slug: 'slow', type: slowTask.slug, config: { hold: true, label: 'slow' } },
         { slug: 'after', type: flakyTask.slug, config: { label: 'after' }, dependencies: ['slow'] },
       ])
 
       const run = await fire()
-      // The run ended on the timeout, not when the step's handler returned.
+      // The step was running when the time ran out, and the run ended on the
+      // timeout, not when the step's handler returned.
+      expect(callCount('slow')).toBe(1)
       expect(slowFinished).toEqual([])
 
-      const timeoutError = 'Step timed out: the workflow exceeded its timeout of 1500 ms while this step was running'
+      const timeoutError = 'Step timed out: the workflow exceeded its timeout of 3000 ms while this step was running'
       expect(run.status).toBe('failed')
-      expect(run.error).toBe('Workflow timed out after 1500 ms')
+      expect(run.error).toBe('Workflow timed out after 3000 ms')
       expect(step(run, 'slow')).toMatchObject({ status: 'failed', attempts: 1, error: timeoutError })
       expect(step(run, 'after')?.status).toBe('pending')
 
       // The handler cannot be interrupted. Let it finish, then check that its
       // success changed nothing and did not start the dependent step.
+      releaseHeldSteps()
       await waitFor(() => slowFinished.length > 0)
       await wait(500)
       const later = await onlyRun()
@@ -460,19 +491,23 @@ describe('step retries and workflow timeout', () => {
 
     it("fails the run on timeout with errorHandling 'continue' too", async () => {
       await init()
-      await createWorkflow({ errorHandling: 'continue', timeout: 2500 }, [
+      await createWorkflow({ errorHandling: 'continue', timeout: 4000 }, [
         { slug: 'quick', type: flakyTask.slug, config: { label: 'quick' } },
-        { slug: 'slow', type: slowTask.slug, config: { label: 'slow', ms: 6000 }, dependencies: ['quick'] },
+        { slug: 'slow', type: slowTask.slug, config: { hold: true, label: 'slow' }, dependencies: ['quick'] },
         { slug: 'after', type: flakyTask.slug, config: { label: 'after' }, dependencies: ['slow'] },
       ])
 
       const run = await fire()
 
+      // The second batch was reached before the time ran out.
+      expect(callCount('slow')).toBe(1)
+      expect(slowFinished).toEqual([])
       expect(run.status).toBe('failed')
-      expect(run.error).toBe('Workflow timed out after 2500 ms')
+      expect(run.error).toBe('Workflow timed out after 4000 ms')
       expect(step(run, 'quick')?.status).toBe('succeeded')
       expect(step(run, 'slow')?.status).toBe('failed')
       expect(step(run, 'after')?.status).toBe('pending')
+      releaseHeldSteps()
       await waitFor(() => slowFinished.length > 0)
       await wait(500)
       expect(callCount('after')).toBe(0)
