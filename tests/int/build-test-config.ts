@@ -25,7 +25,8 @@ export const noopTask: TaskConfig<string> = {
  *   like they do with a fresh SQLite file.
  * - `mongodb`: `TEST_DATABASE_URL` is a server URL; every config gets its own
  *   database, whatever database the URL names. Transactions are used when the server
- *   supports them (a replica set), unless `TEST_MONGODB_TRANSACTIONS=false`.
+ *   is a replica set and the URL says so (`?replicaSet=<name>`; the adapter
+ *   turns them off without it), unless `TEST_MONGODB_TRANSACTIONS=false`.
  *
  * The name of the schema or database is derived from `dbFile`, which tests
  * already make unique per Payload instance. Unlike SQLite and MongoDB,

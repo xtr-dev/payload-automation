@@ -9,11 +9,11 @@ Guidance for AI agents working in this repository. User-facing behavior is docum
 - `npx tsc --noEmit` - typecheck
 - `pnpm test:types` - type tests (`type-tests/`, `tsconfig.type-test.json`)
 - `pnpm test:int` - vitest: unit tests (`src/**/*.test.ts`, `tests/*.test.ts`, `test/*.spec.ts`) and integration tests against a real Payload + SQLite (`tests/int/*.int.spec.ts`)
-- `TEST_DATABASE=postgres TEST_DATABASE_URL=postgres://user:pass@host:5432/db pnpm test:int` - the same tests on Postgres (one schema per Payload instance); `TEST_DATABASE=mongodb TEST_DATABASE_URL=mongodb://host:27017` for MongoDB (see `tests/int/build-test-config.ts`)
+- `TEST_DATABASE=postgres TEST_DATABASE_URL=postgres://user:pass@host:5432/db pnpm test:int` - the same tests on Postgres (one schema per Payload instance); `TEST_DATABASE=mongodb TEST_DATABASE_URL=mongodb://host:27017/?replicaSet=rs0` for a MongoDB replica set; without `replicaSet` in the URL the adapter runs without transactions (see `tests/int/build-test-config.ts`). `TEST_REQUIRE_TRANSACTIONS=true` makes the parallel-steps test fail when the database has none
 - `pnpm build` - copyfiles, `tsc` declarations, SWC to `dist/`
 - `pnpm dev` - dev app in `dev/` (Next.js, SQLite); `pnpm dev:generate-types` regenerates `dev/payload-types.ts`
 
-CI (`.github/workflows/ci.yml`) runs lint, typecheck, type tests, integration tests (SQLite) and the build on every PR, plus the integration tests on a Postgres 16 service container without extensions. Playwright e2e (`pnpm test:e2e`) is not run in CI.
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, type tests, integration tests (SQLite) and the build on every PR, plus the integration tests on a Postgres 16 service container without extensions and on a MongoDB 7 replica set. Playwright e2e (`pnpm test:e2e`) is not run in CI.
 
 ## Architecture
 

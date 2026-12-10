@@ -85,3 +85,51 @@ jobs:
         env:
           TEST_DATABASE: postgres
           TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          # Makes the test of parallel steps fail when the database turns out
+          # to have no transactions, instead of passing without checking them.
+          TEST_REQUIRE_TRANSACTIONS: 'true'
+
+  # The same integration tests on a MongoDB replica set. A replica set is what
+  # makes Payload's MongoDB adapter use transactions, and MongoDB is the one
+  # database that answers concurrent commands on a single transaction with an
+  # error, so this is where two parts of a run sharing a transaction show up.
+  # It also covers the MongoDB-only code paths (claiming a queued run and a
+  # scheduled trigger atomically).
+  mongodb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Not a service container: the server has to be started with --replSet,
+      # which a service's options cannot pass to the image's command. The
+      # member is registered as 127.0.0.1:27017, the address the tests reach
+      # it at, because the driver connects to the members the set reports.
+      - name: Start a MongoDB replica set
+        run: |
+          docker run -d --name mongodb -p 127.0.0.1:27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for attempt in $(seq 1 60); do
+            if docker exec mongodb mongosh --quiet --eval '
+              try { rs.status() } catch (error) { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] }) }
+              if (!db.hello().isWritablePrimary) { quit(1) }
+            ' > /dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MongoDB did not become the primary of its replica set" >&2
+          docker logs mongodb | tail -n 50 >&2
+          exit 1
+      - name: Integration tests (MongoDB)
+        run: pnpm test:int
+        env:
+          TEST_DATABASE: mongodb
+          # `replicaSet` is required: without it the adapter turns
+          # transactions off, whatever the server supports.
+          TEST_DATABASE_URL: mongodb://127.0.0.1:27017/?replicaSet=rs0
+          TEST_REQUIRE_TRANSACTIONS: 'true'
