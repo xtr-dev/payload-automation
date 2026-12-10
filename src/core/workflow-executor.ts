@@ -5,6 +5,7 @@ import {
   resolveStepInput as resolveInput,
   type ExpressionContext
 } from './expression-engine.js'
+import { getTransactionID } from './after-commit.js'
 import { type RedactedCopies, redactStepOutput, redactTrigger } from './redact-fields.js'
 import { expectStepOutput, releaseStepOutput } from './step-output-capture.js'
 import {getPluginConfig} from "../plugin/get-plugin-config.js";
@@ -1415,7 +1416,7 @@ export class WorkflowExecutor {
 
       // Run inside the request's transaction when there is one, so the claim
       // does not wait on a lock that same transaction holds.
-      const transactionID = req.transactionID instanceof Promise ? await req.transactionID : req.transactionID
+      const transactionID = await getTransactionID(req)
       const session = transactionID !== undefined ? db.sessions?.[String(transactionID)]?.db : undefined
 
       const result = await db.execute({

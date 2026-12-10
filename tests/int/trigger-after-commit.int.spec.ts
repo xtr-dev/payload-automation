@@ -3,10 +3,11 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { type Config, getPayload, type Payload, type PayloadRequest, type TaskConfig } from 'payload'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { WorkflowsPluginConfig } from '../../src/plugin/config-types.js'
 
+import { UNOBSERVED_END_CHECK_INTERVAL_MS } from '../../src/core/after-commit.js'
 import { buildTestConfig, noopTask } from './build-test-config.js'
 
 const uniqueId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -186,6 +187,28 @@ describe.runIf(hasTransactions)('workflows triggered from a hook inside a databa
     expect(postVisibleToStep).toEqual([])
     expect(await findRuns()).toHaveLength(0)
     expect((await payload.find({ collection: 'posts' })).docs).toHaveLength(0)
+  })
+
+  it('still runs a workflow whose transaction was committed without the plugin seeing it', async () => {
+    await init()
+    // A reference to the adapter's own method, taken before the plugin
+    // wrapped it, as host code may hold one.
+    const commitUnseen = payload.db.commitTransaction.bind(payload.db)
+    const transactionID = await payload.db.beginTransaction()
+    const req = { transactionID: transactionID! } as Partial<PayloadRequest>
+
+    await payload.create({ collection: 'posts', data: {}, req })
+    await commitUnseen(transactionID!)
+    expect(postVisibleToStep).toEqual([])
+
+    // The periodic check finds that the transaction is gone and runs the workflow.
+    await vi.waitFor(
+      async () => {
+        expect(postVisibleToStep).toEqual([true])
+        expect((await findRuns()).map((run) => run.status)).toEqual(['completed'])
+      },
+      { interval: 200, timeout: UNOBSERVED_END_CHECK_INTERVAL_MS * 5 }
+    )
   })
 
   it('in queue mode, rolls the pending run back together with the triggering operation', async () => {

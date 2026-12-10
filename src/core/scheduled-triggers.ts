@@ -7,6 +7,7 @@ import type { ExecutionContext, PayloadWorkflow } from './workflow-executor.js'
 
 import { initializeLogger } from '../plugin/logger.js'
 import { parseSchedule } from '../utils/schedule.js'
+import { getTransactionID } from './after-commit.js'
 import { WorkflowExecutor } from './workflow-executor.js'
 
 /**
@@ -157,7 +158,7 @@ const claimTrigger = async (
 
     // Run inside the request's transaction when there is one, so the claim
     // does not wait on a lock that same transaction holds.
-    const transactionID = req.transactionID instanceof Promise ? await req.transactionID : req.transactionID
+    const transactionID = await getTransactionID(req)
     const session = transactionID !== undefined ? db.sessions?.[String(transactionID)]?.db : undefined
 
     const result = (await db.execute({

@@ -26,6 +26,15 @@ import { getSharedState } from './shared-state.js'
  *   it still waits for the workflow, as it does without a transaction.
  * - a rollback, or a commit that throws, drops the callbacks: an operation
  *   that did not happen starts no workflow.
+ *
+ * Deferred work depends on that commit or rollback being seen, so two things
+ * keep it from getting lost:
+ * - `getTransactionID` only reports a transaction the adapter itself holds
+ *   as open. A request can carry a `transactionID` that is no transaction at
+ *   all (see there), and work deferred for it would wait forever.
+ * - a transaction that leaves the adapter's registry without passing through
+ *   the wrapped methods is noticed by a periodic check, which then runs the
+ *   work (see `watchForUnobservedEnd`).
  */
 
 type Callback = () => Promise<void>
@@ -53,6 +62,14 @@ type TransactionalAdapter = {
 }
 
 /**
+ * Whether the adapter keeps a registry of open transactions that
+ * `isOpenTransaction` can consult. The drizzle adapters (Postgres, SQLite)
+ * and the mongoose adapter do.
+ */
+const hasSessionRegistry = (db: TransactionalAdapter): boolean =>
+  Boolean(db.sessions) && typeof db.sessions === 'object'
+
+/**
  * Whether the adapter still holds transaction `id` as open, as far as that
  * can be told. Both built-in adapters make `commitTransaction` return quietly
  * for a transaction that is gone (it was rolled back by a parallel operation
@@ -61,11 +78,10 @@ type TransactionalAdapter = {
  * registry is assumed to commit whatever it is asked to.
  */
 const isOpenTransaction = (db: TransactionalAdapter, id: string): boolean => {
-  const sessions = db.sessions
-  if (!sessions || typeof sessions !== 'object') {
+  if (!hasSessionRegistry(db)) {
     return true
   }
-  const session = sessions[id]
+  const session = db.sessions?.[id]
   if (!session) {
     return false
   }
@@ -78,6 +94,86 @@ const takeCallbacks = (payload: Payload, id: unknown): Callback[] => {
   const callbacks = pending?.get(key) ?? []
   pending?.delete(key)
   return callbacks
+}
+
+/**
+ * Runs deferred callbacks one after another. The transaction has ended by
+ * now, so a failing callback is logged instead of thrown: it must not make
+ * the operation that owned the transaction look failed.
+ */
+const runCallbacks = async (payload: Payload, callbacks: Callback[]): Promise<void> => {
+  for (const callback of callbacks) {
+    try {
+      await callback()
+    } catch (error) {
+      payload.logger.error(
+        { error: describeError(error) },
+        'Work deferred until after a database transaction committed has failed'
+      )
+    }
+  }
+}
+
+/** How often transactions with deferred work are checked for having ended unseen. */
+export const UNOBSERVED_END_CHECK_INTERVAL_MS = 2000
+
+// One periodic check per Payload instance, shared between the copies of the
+// plugin in the process like the callbacks it looks after.
+const watchersByPayload = getSharedState(
+  'afterCommitWatchers',
+  () => new WeakMap<Payload, ReturnType<typeof setInterval>>()
+)
+
+/**
+ * Makes sure deferred work is not lost when its transaction ends without the
+ * wrapped `commitTransaction` or `rollbackTransaction` being called, for
+ * example because host code kept a reference to the adapter's original
+ * method, or ended the transaction on the database client directly.
+ *
+ * While work is pending, the adapter's registry of open transactions is
+ * checked every `UNOBSERVED_END_CHECK_INTERVAL_MS`. A transaction that has
+ * left the registry while its callbacks are still pending has ended unseen.
+ * Whether it was committed or rolled back can no longer be told. The
+ * callbacks are run, with a warning: a workflow that goes missing without a
+ * trace is worse than one that runs for a change that was rolled back, where
+ * its steps typically fail on the missing document and the run records why.
+ * (The wrapped methods take the callbacks before they end the transaction, so
+ * a transaction they handle is never mistaken for one that ended unseen.)
+ *
+ * Adapters without such a registry get no check; for them deferral relies on
+ * Payload ending every transaction through the adapter's methods, which it
+ * does.
+ */
+const watchForUnobservedEnd = (payload: Payload): void => {
+  const db = payload.db as unknown as TransactionalAdapter
+  if (watchersByPayload.has(payload) || !hasSessionRegistry(db)) {
+    return
+  }
+  const timer = setInterval(() => {
+    const pending = callbacksByPayload.get(payload)
+    if (!pending || pending.size === 0) {
+      clearInterval(timer)
+      watchersByPayload.delete(payload)
+      return
+    }
+    for (const id of [...pending.keys()]) {
+      // Only absence counts. A MongoDB session that is still registered but
+      // no longer in a transaction was aborted by the server, and Payload is
+      // about to roll it back through the wrapped method.
+      if (db.sessions?.[id]) {
+        continue
+      }
+      const callbacks = takeCallbacks(payload, id)
+      payload.logger.warn(
+        { transactionID: id },
+        'A database transaction with deferred workflows ended without a commit or rollback through the database adapter; running the workflows now'
+      )
+      void runCallbacks(payload, callbacks)
+    }
+  }, UNOBSERVED_END_CHECK_INTERVAL_MS)
+  // The check must not keep the process alive on its own.
+  timer.unref?.()
+  watchersByPayload.set(payload, timer)
 }
 
 const wrapAdapter = (payload: Payload): void => {
@@ -97,18 +193,7 @@ const wrapAdapter = (payload: Payload): void => {
     if (!wasOpen) {
       return
     }
-    for (const callback of callbacks) {
-      try {
-        await callback()
-      } catch (error) {
-        // The transaction is committed; a failing callback must not make the
-        // operation that owns it look failed.
-        payload.logger.error(
-          { error: describeError(error) },
-          'Work deferred until after a database transaction committed has failed'
-        )
-      }
-    }
+    await runCallbacks(payload, callbacks)
   }
 
   db.rollbackTransaction = async function (incomingID) {
@@ -121,13 +206,40 @@ const wrapAdapter = (payload: Payload): void => {
 }
 
 /**
- * The id of the transaction `req` is part of, or undefined when it has none.
- * While Payload is still opening the transaction, `req.transactionID` is a
- * promise for the id.
+ * The id of the open database transaction `req` is part of, or undefined
+ * when it is part of none.
+ *
+ * `req.transactionID` alone does not answer that. Besides an id it can hold:
+ * - a promise for the id, while Payload is still opening the transaction;
+ * - a promise for `null`, on an adapter without transactions (SQLite by
+ *   default, a MongoDB server that is not a replica set);
+ * - an empty object, once that request has populated a relationship:
+ *   Payload's dataloader writes `req.transactionID` back from a JSON cache
+ *   key, and a promise does not survive that round trip;
+ * - the id of a transaction that has already ended, on a request that
+ *   outlived it.
+ *
+ * So only a string or number counts as an id, and only when the adapter
+ * still holds that transaction as open. An adapter that keeps no registry of
+ * open transactions is taken at its word.
  */
 export const getTransactionID = async (req: PayloadRequest): Promise<TransactionID | undefined> => {
-  const id = req.transactionID instanceof Promise ? await req.transactionID : req.transactionID
-  return id ?? undefined
+  let id: unknown
+  try {
+    id = req.transactionID instanceof Promise ? await req.transactionID : req.transactionID
+  } catch {
+    // Opening the transaction failed, so there is none; the operation that
+    // asked for it reports the error.
+    return undefined
+  }
+  if (typeof id !== 'string' && typeof id !== 'number') {
+    return undefined
+  }
+  const db = req.payload?.db as unknown as TransactionalAdapter | undefined
+  if (db && !isOpenTransaction(db, String(id))) {
+    return undefined
+  }
+  return id
 }
 
 /**
@@ -148,6 +260,7 @@ export const runAfterCommit = (payload: Payload, transactionID: TransactionID, c
   } else {
     pending.set(key, [callback])
   }
+  watchForUnobservedEnd(payload)
 }
 
 /**
