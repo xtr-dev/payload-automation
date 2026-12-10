@@ -243,9 +243,12 @@ describe('automation collection access control', () => {
       collection: 'workflows',
       data: { name: 'Seeded template', slug: 'seeded-template', readOnly: true },
     })
+    // Created by the admin, so it runs as its author; a workflow created
+    // without a user runs as system, which an admin may not save by default.
     const editable = await payload.create({
       collection: 'workflows',
       data: { name: 'Editable workflow', slug: 'editable-workflow' },
+      user,
     })
 
     // Echoing readOnly: false in the body must not unlock the stored document.
@@ -449,6 +452,9 @@ describe('automation collection access control', () => {
         'automation-triggers': { delete: () => true, update: () => true },
         workflows: { delete: () => true, update: () => true },
       },
+      // The workflows below are created without a user and so run as
+      // system; saving one through the API is a separate permission.
+      runAs: { allowSystem: () => true },
     })
 
     const step = await payload.create({

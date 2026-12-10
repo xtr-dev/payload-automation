@@ -48,6 +48,31 @@ export interface NormalizedFieldPolicy {
   globals: Map<string, EntityRule>
   hiddenFields: boolean
   hideFromExpressions: boolean
+  /**
+   * Collections whose documents are only visible one by one (see
+   * {@link RowVisibility}). Never set from the plugin options; used for the
+   * policy compiled for a run that acts as a user, where a collection's read
+   * access can be a query constraint. Their plans are kept even when no
+   * field is removed, so the walk reaches their documents.
+   */
+  rowChecked?: Set<string>
+}
+
+/**
+ * Per-document visibility, for collections where a rule per field is not
+ * enough because only some documents may be seen at all. Passed to
+ * `applyTriggerPolicy` in one of two ways:
+ * - with `found`: nothing is hidden; the id of every document of
+ *   `collections` that the walk meets is recorded per collection (keyed by
+ *   the id as a string), so the caller can look them up;
+ * - with `visible`: a document of `collections` whose `<slug>:<id>` is not
+ *   in the set keeps only its `id`. A document without an id cannot have
+ *   been looked up and is hidden too.
+ */
+export interface RowVisibility {
+  collections: ReadonlySet<string>
+  found?: Map<string, Map<string, number | string>>
+  visible?: ReadonlySet<string>
 }
 
 /**
@@ -291,7 +316,7 @@ const collectHiddenFieldPaths = (fields: Field[], prefix: string, found: string[
 }
 
 /** The blocks of a blocks field, including ones it references by slug from `config.blocks`. */
-const resolveBlocks = (
+export const resolveBlocks = (
   field: { blockReferences?: unknown[]; blocks?: Block[] },
   config: SanitizedConfig | undefined
 ): Block[] => {
@@ -598,10 +623,12 @@ export const compilePolicyPlans = (
     }
     return false
   }
+  const rowChecked = (key: string): boolean =>
+    key.startsWith('collection:') && policy.rowChecked?.has(key.slice('collection:'.length)) === true
   const activeCollections = new Set<string>()
   const activeKeys = new Set<string>()
   for (const [key, { plan }] of compiled) {
-    if (hasOwnEffect(plan)) {
+    if (hasOwnEffect(plan) || rowChecked(key)) {
       activeKeys.add(key)
       if (key.startsWith('collection:')) {
         activeCollections.add(key.slice('collection:'.length))
@@ -624,7 +651,7 @@ export const compilePolicyPlans = (
   }
   const entities = new Map<string, ObjectPlan>()
   for (const [key, { plan }] of compiled) {
-    if (!prune(plan, activeCollections)) {
+    if (!prune(plan, activeCollections) || rowChecked(key)) {
       entities.set(key, plan)
     }
   }
@@ -687,6 +714,7 @@ export const getPolicyPlans = (payload: Payload, scope: PolicyScope): PolicyPlan
 interface ApplyState {
   copies: PolicyCopies
   plans: PolicyPlans
+  rows?: RowVisibility
 }
 
 /** Applies a rule by key alone, to data the config describes no fields for. */
@@ -946,7 +974,54 @@ const applyObject = (value: unknown, plan: ObjectPlan, state: ApplyState): unkno
 
 const applyEntity = (value: unknown, kind: EntityKind, slug: string, state: ApplyState): unknown => {
   const plan = state.plans.entities.get(entityKey(kind, slug))
-  return plan ? applyObject(value, plan, state) : value
+  if (!plan) {
+    return value
+  }
+  const rows = state.rows
+  if (kind !== 'collection' || !rows?.collections.has(slug)) {
+    return applyObject(value, plan, state)
+  }
+  // Documents of this collection are visible one by one, so a list is
+  // taken apart here instead of in applyObject.
+  const applyDocument = (document: unknown): unknown => {
+    if (!isPlainObject(document)) {
+      return document
+    }
+    const id = document.id
+    const hasId = typeof id === 'string' || typeof id === 'number'
+    if (rows.found) {
+      if (hasId) {
+        let ids = rows.found.get(slug)
+        if (!ids) {
+          ids = new Map()
+          rows.found.set(slug, ids)
+        }
+        ids.set(String(id), id)
+      }
+    } else if (!hasId || !rows.visible?.has(`${slug}:${String(id)}`)) {
+      const known = state.copies.get(document)
+      if (known !== undefined) {
+        return known
+      }
+      const hidden: Record<string, unknown> = hasId ? { id } : {}
+      state.copies.set(document, hidden)
+      return hidden
+    }
+    return applyObject(document, plan, state)
+  }
+  if (Array.isArray(value)) {
+    const known = state.copies.get(value)
+    if (known !== undefined) {
+      return known
+    }
+    const copy: unknown[] = []
+    state.copies.set(value, copy)
+    for (const item of value) {
+      copy.push(applyDocument(item))
+    }
+    return copy
+  }
+  return applyDocument(value)
 }
 
 /**
@@ -996,12 +1071,13 @@ const isResultWrapper = (result: Record<string, unknown>): boolean =>
 export const applyTriggerPolicy = (
   plans: PolicyPlans | undefined,
   trigger: Record<string, unknown>,
-  copies?: PolicyCopies
+  copies?: PolicyCopies,
+  rows?: RowVisibility
 ): Record<string, unknown> => {
   if (!plans || plans.entities.size === 0 || trigger === null || typeof trigger !== 'object') {
     return trigger
   }
-  const state: ApplyState = { copies: copies ?? new WeakMap(), plans }
+  const state: ApplyState = { copies: copies ?? new WeakMap(), plans, rows }
   let cleaned = trigger
   const set = (key: string, value: unknown): void => {
     if (value === cleaned[key]) {

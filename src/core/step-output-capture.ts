@@ -1,6 +1,7 @@
-import type { Payload, TaskConfig, TaskHandler } from 'payload'
+import type { Payload, PayloadRequest, TaskConfig, TaskHandler } from 'payload'
 
 import { applyStepOutputPolicy, getPolicyPlans } from './field-policy.js'
+import { bindStepRunAs, type RunAsMode } from './run-as.js'
 import { getSharedState } from './shared-state.js'
 
 /**
@@ -11,7 +12,9 @@ import { getSharedState } from './shared-state.js'
  * `jobs.deleteJobOnComplete: true` it deletes the job row (and the output
  * logged in it) before `runByID` returns. So the plugin wraps every task
  * handler: when the executor has registered a slot for the job being run, the
- * wrapper stores the handler's output in it.
+ * wrapper stores the handler's output in it. The same slot tells the wrapper
+ * who the step acts as, so it can call the handler with a request for that
+ * user.
  *
  * Slots are keyed by Payload instance and job id. The executor keeps a
  * reference to its own slot and only removes the map entry if it still points
@@ -22,6 +25,12 @@ import { getSharedState } from './shared-state.js'
 export type StepOutputSlot = {
   captured: boolean
   output?: Record<string, unknown>
+  /**
+   * Who the step acts as (the workflow's "Run as" setting). The slot is the
+   * one channel from the executor to the handler of a particular job, so it
+   * also carries this in the other direction.
+   */
+  runAs?: { mode: RunAsMode; user: PayloadRequest['user'] }
 }
 
 // Shared between all copies of the plugin in the process: the wrapped handler
@@ -37,13 +46,17 @@ const slotsByPayload = getSharedState(
 const WRAPPED = Symbol.for('payload-automation.stepOutputCapture')
 
 /** Registers a slot that the wrapped handler of job `jobId` fills with its output. */
-export const expectStepOutput = (payload: Payload, jobId: number | string): StepOutputSlot => {
+export const expectStepOutput = (
+  payload: Payload,
+  jobId: number | string,
+  runAs?: StepOutputSlot['runAs']
+): StepOutputSlot => {
   let slots = slotsByPayload.get(payload)
   if (!slots) {
     slots = new Map()
     slotsByPayload.set(payload, slots)
   }
-  const slot: StepOutputSlot = { captured: false }
+  const slot: StepOutputSlot = { captured: false, runAs }
   slots.set(String(jobId), slot)
   return slot
 }
@@ -69,7 +82,11 @@ export const withStepOutputCapture = <T extends TaskConfig<any>>(task: T): T => 
   }
 
   const wrapped: TaskHandler<any> = async (args) => {
-    let result = await handler(args)
+    const slot = slotsByPayload.get(args.req.payload)?.get(String(args.job.id))
+    // A step of a workflow that runs as a user gets a request that carries
+    // that user (see bindStepRunAs); any other task gets its own request.
+    const stepReq = bindStepRunAs(args.req, slot?.runAs)
+    let result = await handler(stepReq === args.req ? args : { ...args, req: stepReq })
     // Fields the host keeps from workflows (the field policy) are removed
     // from a document step's output here, before Payload's job runner writes
     // the output into the job's log in `payload-jobs`.
@@ -81,7 +98,6 @@ export const withStepOutputCapture = <T extends TaskConfig<any>>(task: T): T => 
         result = { ...result, output: cleaned } as typeof result
       }
     }
-    const slot = slotsByPayload.get(args.req.payload)?.get(String(args.job.id))
     if (slot && result && result.state !== 'failed') {
       slot.captured = true
       slot.output = (result as { output?: Record<string, unknown> }).output ?? {}

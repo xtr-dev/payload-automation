@@ -24,6 +24,8 @@ export type {
 // Re-export the full plugin config type from server exports
 export type { FieldPolicyRule, WorkflowsPluginConfig } from './plugin/config-types.js'
 
+export type { RunAsMode, StepRunAs } from './core/run-as.js'
+
 // Server-side functions are NOT re-exported here to avoid bundling issues
 // Import server-side functions from the /server export instead
 

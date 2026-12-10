@@ -6,6 +6,7 @@ import { createTriggersCollection } from '../collections/Triggers.js'
 import { createStepsCollection } from '../collections/Steps.js'
 import { createWorkflowCollection } from '../collections/Workflow.js'
 import { createWorkflowRunsCollection } from '../collections/WorkflowRuns.js'
+import { findUserCollections } from '../collections/run-as-fields.js'
 import {
   createScheduledTriggersTask,
   DEFAULT_SCHEDULED_TRIGGERS_TICK,
@@ -32,11 +33,15 @@ const applyCollectionsConfig = <T extends string>(
     config.collections = []
   }
 
+  // A workflow's author is a relationship to the auth collections, which
+  // therefore have to be known here.
+  const userCollections = findUserCollections(config)
+
   // Add all automation collections
   config.collections.push(
     withTriggerCacheInvalidation(createTriggersCollection(pluginOptions)),
     createStepsCollection(pluginOptions),
-    createWorkflowCollection(pluginOptions),
+    createWorkflowCollection(pluginOptions, userCollections),
     createWorkflowRunsCollection(pluginOptions)
   )
 }

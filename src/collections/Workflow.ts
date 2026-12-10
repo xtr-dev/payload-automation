@@ -5,6 +5,7 @@ import { ValidationError } from 'payload'
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
 import { adminUserAccess, readOnlyWorkflowLock, resolveCollectionAccess } from './access.js'
+import { createWorkflowRunAsFields } from './run-as-fields.js'
 import { findStepSlugErrors, sameStepSlugs } from '../utils/step-slugs.js'
 
 /**
@@ -12,7 +13,8 @@ import { findStepSlugErrors, sameStepSlugs } from '../utils/step-slugs.js'
  * Workflows reference triggers and steps via relationships for reusability.
  */
 export const createWorkflowCollection = (
-  options: WorkflowsPluginConfig
+  options: WorkflowsPluginConfig,
+  userCollections: string[] = ['users']
 ): CollectionConfig => {
   return {
     slug: 'workflows',
@@ -40,7 +42,7 @@ export const createWorkflowCollection = (
       },
     ),
     admin: {
-      defaultColumns: ['name', 'slug', 'readOnly', 'enabled', 'updatedAt'],
+      defaultColumns: ['name', 'slug', 'readOnly', 'enabled', 'runAs', 'updatedAt'],
       description: 'Create and manage automated workflows.',
       group: 'Automation',
       useAsTitle: 'name',
@@ -111,6 +113,7 @@ export const createWorkflowCollection = (
         },
         defaultValue: true,
       },
+      ...createWorkflowRunAsFields(options, userCollections),
       // Triggers - relationship to automation-triggers collection
       {
         name: 'triggers',

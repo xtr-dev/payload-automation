@@ -1,5 +1,7 @@
 import type { TaskHandler } from "payload"
 
+import { describeStepError, getRunAs } from '../core/run-as.js'
+
 export const readDocumentHandler: TaskHandler<'read-document'> = async ({ input, req }) => {
   if (!input) {
     throw new Error('No input provided')
@@ -11,6 +13,10 @@ export const readDocumentHandler: TaskHandler<'read-document'> = async ({ input,
     throw new Error('Collection slug is required')
   }
 
+  // Who the workflow acts as: full access under "system", otherwise the
+  // run-as user with the host's access control applied (see getRunAs).
+  const { access } = getRunAs(req)
+
   try {
     // If ID is provided, find by ID
     if (id) {
@@ -19,7 +25,7 @@ export const readDocumentHandler: TaskHandler<'read-document'> = async ({ input,
         collection: collectionSlug,
         depth: typeof depth === 'number' ? depth : undefined,
         locale: locale || undefined,
-        req
+        ...access
       })
 
       return {
@@ -40,7 +46,7 @@ export const readDocumentHandler: TaskHandler<'read-document'> = async ({ input,
       depth: typeof depth === 'number' ? depth : undefined,
       limit: typeof limit === 'number' ? limit : 10,
       locale: locale || undefined,
-      req,
+      ...access,
       sort: sort || undefined,
       where: parsedWhere
     })
@@ -58,7 +64,7 @@ export const readDocumentHandler: TaskHandler<'read-document'> = async ({ input,
     }
   } catch (error) {
     return {
-      errorMessage: error instanceof Error ? error.message : 'Failed to read document(s)',
+      errorMessage: describeStepError(error, req, 'read', collectionSlug, 'Failed to read document(s)'),
       state: 'failed'
     }
   }

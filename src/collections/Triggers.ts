@@ -1,10 +1,13 @@
 import type { CollectionConfig, SelectFieldSingleValidation } from 'payload'
 
+import { ValidationError } from 'payload'
 import { select as selectValidator } from 'payload/shared'
 
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
 import { adminUserAccess, resolveCollectionAccess } from './access.js'
+import { createSharedDefinitionGuard } from './run-as-fields.js'
+import { USERLESS_TRIGGER_TYPES } from '../core/run-as.js'
 import { allGlobalHooks, collectionHookOptions } from '../triggers/hook-options.js'
 import { refuseIfReferencedByReadOnlyWorkflow } from '../utils/readonly-access.js'
 import { assertValidSchedule } from '../utils/schedule.js'
@@ -85,6 +88,11 @@ export const createTriggersCollection = <T extends string>(
         type: 'text',
         admin: {
           description: 'Human-readable name for this trigger',
+        },
+        hooks: {
+          // Not about the name: refuses the whole update when the trigger is
+          // used by a workflow the user may not change (see the guard).
+          beforeValidate: [createSharedDefinitionGuard(options, 'trigger', (id) => ({ triggers: { contains: id } }))],
         },
         required: true,
       },
@@ -372,7 +380,41 @@ export const createTriggersCollection = <T extends string>(
             }
           }
           return data
-        }
+        },
+        // A workflow that runs as the trigger user cannot have a trigger
+        // that fires without a user. The workflow refuses such a trigger
+        // when it is saved; this refuses the other way in, turning a
+        // trigger the workflow already has into one.
+        async ({ data, operation, originalDoc, req }) => {
+          const type = data?.type ?? originalDoc?.type
+          if (operation !== 'update' || originalDoc?.id === undefined || !USERLESS_TRIGGER_TYPES.includes(type)) {
+            return data
+          }
+          const { docs } = await req.payload.find({
+            collection: 'workflows',
+            depth: 0,
+            limit: 1,
+            pagination: false,
+            req,
+            where: {
+              and: [
+                { triggers: { contains: originalDoc.id } },
+                { runAs: { equals: 'trigger-user' } },
+              ],
+            },
+          })
+          if (docs.length > 0) {
+            throw new ValidationError({
+              collection: 'automation-triggers',
+              errors: [{
+                message: `The workflow "${String(docs[0].name)}" uses this trigger and runs as the trigger user. A scheduled or webhook trigger fires without a user, so change that workflow's "Run as" setting first.`,
+                path: 'type',
+              }],
+              req,
+            })
+          }
+          return data
+        },
       ],
     },
   }

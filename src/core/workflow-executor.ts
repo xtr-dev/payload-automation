@@ -16,6 +16,15 @@ import {
   type PolicyScope
 } from './field-policy.js'
 import { collectExpressions, findRemovedPaths, shouldCheck, shouldWarn } from './policy-warnings.js'
+import {
+  applyUserAccessToTrigger,
+  describeRunAs,
+  normalizeRunAsMode,
+  type ResolvedRunAs,
+  resolveRunAs,
+  toRunAsUserRef,
+  toStoredRunUser
+} from './run-as.js'
 import { expectStepOutput, releaseStepOutput } from './step-output-capture.js'
 import {getPluginConfig} from "../plugin/get-plugin-config.js";
 import {WorkflowsPluginConfig} from "../plugin/config-types.js";
@@ -48,6 +57,14 @@ export type PayloadWorkflow = {
    * kept in `workflow-runs` (see `WorkflowExecutor.shouldDiscardRun`).
    */
   discardRunWhen?: string | null
+  /**
+   * Whose access the steps act with: `'author'`, `'trigger-user'` or
+   * `'system'`. Missing on workflows saved before the setting existed, which
+   * run as `'system'` (see run-as.ts).
+   */
+  runAs?: string | null
+  /** The user who last saved the workflow, as `{ relationTo, value }`. */
+  runAsAuthor?: unknown
   [key: string]: unknown
 }
 
@@ -146,6 +163,8 @@ interface RunState {
   /** Log entries about retries, appended to the run's `logs` when it is saved. */
   logs: Array<{ level: 'error' | 'info' | 'warn'; message: string; timestamp: string }>
   maxInProcessRetryDelay: number
+  /** Who the run's steps act as, handed to every step's task handler. */
+  runAs: ResolvedRunAs
 }
 
 /** Attempt bookkeeping of a step whose retry was handed to the jobs queue. */
@@ -330,6 +349,13 @@ export interface ExecuteOptions {
    * configured. `retryWorkflowRun` sets this.
    */
   triggerFromStoredRun?: boolean
+
+  /**
+   * The run this one repeats. Under `trigger-user` the new run acts as the
+   * user recorded on that run rather than as the user of the request that
+   * asked for the repeat. `retryWorkflowRun` sets this.
+   */
+  runAsFromRun?: { runAs?: unknown; runAsUser?: unknown }
 }
 
 const relationId = (value: PreviousStepResult['step']): number | string | undefined => {
@@ -354,6 +380,8 @@ export class WorkflowExecutor {
   // Contexts whose trigger came from a stored run (queued and retried runs)
   // and so already had the whole policy applied, unlike a live hook trigger.
   private storedTriggerContexts = new WeakSet<ExecutionContext>()
+  // Who the run of each context acts as, once `prepareRunAs` has decided it.
+  private runAsByContext = new WeakMap<ExecutionContext, ResolvedRunAs>()
 
   constructor(
     private payload: Payload,
@@ -662,7 +690,7 @@ export class WorkflowExecutor {
         result.retryCount = result.attempts - 1
 
         try {
-          const output = await this.runStepAttempt(step, resolvedInput, req, jobMeta, tracker)
+          const output = await this.runStepAttempt(step, resolvedInput, req, jobMeta, tracker, run.runAs)
           if (run.closed) {
             return result
           }
@@ -757,7 +785,8 @@ export class WorkflowExecutor {
     resolvedInput: Record<string, unknown>,
     req: PayloadRequest,
     jobMeta: WorkflowJobMeta,
-    tracker: { jobId?: number | string }
+    tracker: { jobId?: number | string },
+    runAs: ResolvedRunAs
   ): Promise<Record<string, unknown>> {
     const job = await this.payload.jobs.queue({
       input: resolvedInput,
@@ -787,8 +816,9 @@ export class WorkflowExecutor {
     // Payload's job runner only reports a status, and with its default
     // jobs.deleteJobOnComplete it deletes the job (and the output logged in
     // it) before runByID returns. The wrapped task handler hands the output
-    // over through this slot instead.
-    const outputSlot = expectStepOutput(this.payload, job.id)
+    // over through this slot instead. The slot also tells the wrapper who
+    // the step acts as, which it passes on to the handler.
+    const outputSlot = expectStepOutput(this.payload, job.id, runAs)
     let runResult: unknown
     try {
       runResult = await this.payload.jobs.runByID({
@@ -1013,6 +1043,52 @@ export class WorkflowExecutor {
     }
 
     return clean(value, false) as T
+  }
+
+  /**
+   * Decide who the run of `context` acts as (the workflow's "Run as"
+   * setting), and reduce the trigger in `context` to what that user may
+   * read. Under `system` the context is left as it is.
+   *
+   * `execute` does this itself. A caller that evaluates a trigger condition
+   * first calls it before that, so the condition cannot read (and act on) a
+   * field the run's user may not see. The result is remembered per context,
+   * so calling it again does nothing.
+   *
+   * Never throws: when the user cannot be used (see `ResolvedRunAs.error`)
+   * the trigger is reduced to what the public may read, and `execute`
+   * records the run as failed.
+   */
+  async prepareRunAs(
+    workflow: PayloadWorkflow,
+    context: ExecutionContext,
+    req: PayloadRequest,
+    storedRun?: { runAs?: unknown; runAsUser?: unknown }
+  ): Promise<ResolvedRunAs> {
+    const prepared = this.runAsByContext.get(context)
+    if (prepared) {
+      return prepared
+    }
+    let runAs: ResolvedRunAs
+    try {
+      runAs = await resolveRunAs(this.payload, workflow, req, storedRun)
+      if (runAs.mode !== 'system') {
+        context.trigger = await applyUserAccessToTrigger(this.payload, req, runAs.user, context.trigger)
+      }
+    } catch (error) {
+      // Working out what the user may read failed in a way that leaves no
+      // safe version of the trigger's documents, so none of them reaches
+      // the run that records the failure.
+      const { collection, global, operation, type } = context.trigger ?? {}
+      context.trigger = { collection, global, operation, type }
+      runAs = {
+        error: `Could not work out what the workflow's run-as user may read: ${describeError(error)}`,
+        mode: normalizeRunAsMode(workflow.runAs),
+        user: null
+      }
+    }
+    this.runAsByContext.set(context, runAs)
+    return runAs
   }
 
   /**
@@ -1304,6 +1380,7 @@ export class WorkflowExecutor {
     if (options.triggerFromStoredRun) {
       this.useStoredTrigger(context)
     }
+    const runAs = await this.prepareRunAs(workflow, context, req, options.runAsFromRun)
 
     const startedAt = Date.now()
     const workflowRun = await this.payload.create({
@@ -1314,6 +1391,8 @@ export class WorkflowExecutor {
         firedTrigger: firedTrigger?.id,
         triggerData: this.serializeTrigger(context.trigger),
         status: queued ? 'pending' : 'running',
+        runAs: runAs.mode,
+        runAsUser: toStoredRunUser(runAs.ref),
         startedAt: new Date(startedAt).toISOString(),
         triggeredBy: this.describeTriggeredBy(req?.user ?? context.trigger.req?.user),
         stepResults: this.pendingStepResults(resolvedSteps),
@@ -1334,6 +1413,24 @@ export class WorkflowExecutor {
       workflowRunId: workflowRun.id,
       workflowId: workflow.id
     }, 'Workflow run record created')
+
+    if (runAs.error) {
+      // No step may run without the user the workflow is meant to act as.
+      // The run is stored, so the failure shows up in the run history.
+      await this.recordRunFailure(
+        workflowRun.id,
+        runAs.error,
+        {
+          logs: [
+            ...(workflowRun.logs || []),
+            { timestamp: new Date().toISOString(), level: 'error', message: `Workflow execution failed: ${runAs.error}` }
+          ]
+        },
+        req
+      )
+      this.logger.error({ workflowId: workflow.id, workflowRunId: workflowRun.id }, runAs.error)
+      throw new Error(runAs.error)
+    }
 
     if (queued) {
       const queue = this.config.execution?.queue
@@ -1361,11 +1458,32 @@ export class WorkflowExecutor {
       {
         keepRun: options.keepRun,
         onRunDiscarded: options.onRunDiscarded,
-        reuseSucceededSteps: options.reuseSucceededSteps,
+        reuseSucceededSteps: this.reusableUnder(runAs, options),
+        runAs,
         startedAt
       }
     )
     return workflowRun.id
+  }
+
+  /**
+   * The earlier step results a repeated run may reuse. Outputs are what the
+   * earlier run's user could read, so they are only reused when this run
+   * acts as the same user in the same mode; otherwise every step runs again.
+   */
+  private reusableUnder(runAs: ResolvedRunAs, options: ExecuteOptions): PreviousStepResult[] | undefined {
+    const earlier = options.runAsFromRun
+    if (!options.reuseSucceededSteps || !earlier) {
+      return options.reuseSucceededSteps
+    }
+    const earlierRef = toRunAsUserRef(earlier.runAsUser)
+    const sameUser = earlierRef?.relationTo === runAs.ref?.relationTo &&
+      String(earlierRef?.value ?? '') === String(runAs.ref?.value ?? '')
+    if (normalizeRunAsMode(earlier.runAs) === runAs.mode && (runAs.mode === 'system' || sameUser)) {
+      return options.reuseSucceededSteps
+    }
+    this.logger.info('Not reusing step results of the earlier run: it ran as another user or in another mode')
+    return undefined
   }
 
   /**
@@ -1376,6 +1494,10 @@ export class WorkflowExecutor {
    * expressions see the serialized trigger (doc, previousDoc, operation, ...)
    * rather than the live hook arguments, and steps run with the job runner's
    * `req` rather than the request that fired the trigger.
+   *
+   * Who the run acts as is decided again here, from the workflow as it is
+   * now and with the user loaded now: the run only stored who triggered it,
+   * never what that user was allowed to do.
    */
   async executeQueuedRun(workflowRunId: number | string, req: PayloadRequest): Promise<void> {
     const workflowRun = await this.payload.findByID({
@@ -1413,9 +1535,16 @@ export class WorkflowExecutor {
       ? new Date(workflowRun.startedAt as string).getTime()
       : Date.now()
 
+    const context: ExecutionContext = {
+      steps: {},
+      trigger: (workflowRun.triggerData as ExecutionContext['trigger'] | null) ?? {}
+    }
+    this.useStoredTrigger(context)
+
     let workflow: PayloadWorkflow
     let resolvedSteps: ResolvedStep[]
     let startedRun: { id: number | string; logs?: unknown[] | null }
+    let runAs: ResolvedRunAs
     let claimed = false
     try {
       workflow = await this.payload.findByID({
@@ -1430,6 +1559,10 @@ export class WorkflowExecutor {
         this.logger.warn({ workflowRunId }, 'Queued workflow run was already claimed by another job runner')
         return
       }
+      runAs = await this.prepareRunAs(workflow, context, req, workflowRun as { runAs?: unknown; runAsUser?: unknown })
+      if (runAs.error) {
+        throw new Error(runAs.error)
+      }
       // The run is ours now; record the start through the normal API so
       // hooks run. A failure here throws and marks the run failed below.
       startedRun = await this.payload.update({
@@ -1437,6 +1570,9 @@ export class WorkflowExecutor {
         id: workflowRun.id,
         data: {
           ...(resuming ? {} : { startedAt: new Date(startedAt).toISOString() }),
+          // The workflow's setting may have changed since the run was queued.
+          runAs: runAs.mode,
+          runAsUser: toStoredRunUser(runAs.ref),
           logs: [
             ...(workflowRun.logs || []),
             {
@@ -1466,15 +1602,10 @@ export class WorkflowExecutor {
       throw error
     }
 
-    const context: ExecutionContext = {
-      steps: {},
-      trigger: (workflowRun.triggerData as ExecutionContext['trigger'] | null) ?? {}
-    }
-    this.useStoredTrigger(context)
-
     await this.runSteps(workflow, context, req, startedRun, resolvedSteps, firedTriggerId, {
       canDefer: true,
       resumeFrom: resuming ? storedResults : undefined,
+      runAs,
       startedAt
     })
   }
@@ -1607,6 +1738,7 @@ export class WorkflowExecutor {
       onRunDiscarded?: (workflowRunId: number | string) => void
       resumeFrom?: PreviousStepResult[]
       reuseSucceededSteps?: PreviousStepResult[]
+      runAs: ResolvedRunAs
       startedAt: number
     }
   ): Promise<void> {
@@ -1633,7 +1765,15 @@ export class WorkflowExecutor {
       maxInProcessRetryDelay: nonNegativeInteger(
         this.config.execution?.maxInProcessRetryDelay,
         DEFAULT_MAX_IN_PROCESS_RETRY_DELAY_MS
-      )
+      ),
+      runAs: options.runAs
+    }
+    if (run.runAs.mode !== 'system') {
+      run.logs.push({
+        level: 'info',
+        message: `Steps run as ${describeRunAs(run.runAs)}`,
+        timestamp: new Date().toISOString()
+      })
     }
 
     // The workflow's `timeout` limits the whole run. When it passes, the run

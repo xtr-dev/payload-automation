@@ -3,6 +3,7 @@ import type { CollectionConfig } from 'payload'
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
 import { adminUserAccess, resolveCollectionAccess } from './access.js'
+import { createSharedDefinitionGuard } from './run-as-fields.js'
 
 import { refuseIfReferencedByReadOnlyWorkflow } from '../utils/readonly-access.js'
 
@@ -73,6 +74,11 @@ export const createStepsCollection = (
         type: 'text',
         admin: {
           description: 'Human-readable name for this step',
+        },
+        hooks: {
+          // Not about the name: refuses the whole update when the step is
+          // used by a workflow the user may not change (see the guard).
+          beforeValidate: [createSharedDefinitionGuard(options, 'step', (id) => ({ 'steps.step': { equals: id } }))],
         },
         required: true,
       },

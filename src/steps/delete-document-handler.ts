@@ -1,5 +1,7 @@
 import type { TaskHandler } from "payload"
 
+import { describeStepError, getRunAs } from '../core/run-as.js'
+
 export const deleteDocumentHandler: TaskHandler<'delete-document'> = async ({ input, req }) => {
   if (!input) {
     throw new Error('No input provided')
@@ -11,13 +13,17 @@ export const deleteDocumentHandler: TaskHandler<'delete-document'> = async ({ in
     throw new Error('Collection slug is required')
   }
 
+  // Who the workflow acts as: full access under "system", otherwise the
+  // run-as user with the host's access control applied (see getRunAs).
+  const { access } = getRunAs(req)
+
   try {
     // If ID is provided, delete by ID
     if (id) {
       const result = await req.payload.delete({
         id: id.toString(),
         collection: collectionSlug,
-        req
+        ...access
       })
 
       return {
@@ -40,7 +46,7 @@ export const deleteDocumentHandler: TaskHandler<'delete-document'> = async ({ in
     const toDelete = await req.payload.find({
       collection: collectionSlug,
       limit: 1000, // Set a reasonable limit
-      req,
+      ...access,
       where: parsedWhere
     })
 
@@ -50,7 +56,7 @@ export const deleteDocumentHandler: TaskHandler<'delete-document'> = async ({ in
       const result = await req.payload.delete({
         id: doc.id,
         collection: collectionSlug,
-        req
+        ...access
       })
       deleted.push(result)
     }
@@ -64,7 +70,7 @@ export const deleteDocumentHandler: TaskHandler<'delete-document'> = async ({ in
     }
   } catch (error) {
     return {
-      errorMessage: error instanceof Error ? error.message : 'Failed to delete document(s)',
+      errorMessage: describeStepError(error, req, 'delete', collectionSlug, 'Failed to delete document(s)'),
       state: 'failed'
     }
   }
