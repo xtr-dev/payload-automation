@@ -111,7 +111,10 @@ describe('read-document step output', () => {
   })
 
   it('returns an empty list and a null doc when the query matches nothing', async () => {
-    const output = await readThroughWorkflow({ where: { id: { equals: 999999 } } })
+    // Excluding every existing post matches nothing on any adapter. A made-up
+    // id would not do: a number is no valid ObjectId, so MongoDB rejects the
+    // query instead of returning no documents.
+    const output = await readThroughWorkflow({ where: { id: { not_in: postIds } } })
 
     expect(output.docs).toEqual([])
     expect(output.doc ?? null).toBeNull()
