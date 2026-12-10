@@ -2,6 +2,7 @@ import type { Payload } from 'payload'
 
 import type { SeedWorkflow } from './config-types.js'
 
+import { USERLESS_TRIGGER_TYPES } from '../core/run-as.js'
 import { describeError } from '../utils/describe-error.js'
 import { hashWebhookSecret, normalizeWebhookPath } from '../utils/webhook.js'
 import { clearHookTriggerCache } from './trigger-cache.js'
@@ -19,7 +20,7 @@ type WorkflowStepEntry = {
 
 // Optional workflow settings a seed definition may declare, stored under the
 // same names on the workflows document.
-const workflowSettingKeys = ['errorHandling', 'maxRetries', 'retryDelay', 'timeout', 'discardRunWhen'] as const
+const workflowSettingKeys = ['errorHandling', 'maxRetries', 'retryDelay', 'timeout', 'discardRunWhen', 'runAs'] as const
 
 // Optional retry settings a seed step may declare, stored under the same
 // names on the step's automation-steps document.
@@ -233,6 +234,35 @@ const seedWorkflowMatches = (existing: AnyRecord, seedWorkflow: SeedWorkflow): b
 // automation-steps document and the second step's output would overwrite the
 // first's. Picking a different slug for one of them here would silently
 // change what `steps.<slug>` refers to, so the definition is rejected instead.
+/**
+ * Rejects a `runAs` a seeded workflow cannot have. `'author'` needs a user
+ * who saved the workflow, and a definition in code has none. `'trigger-user'`
+ * needs a trigger that a user fires. The collection would refuse both on
+ * save as well; checking here gives an error that talks about the
+ * definition, before any trigger or step is written.
+ */
+const assertSeedableRunAs = (seedWorkflow: SeedWorkflow): void => {
+  const runAs = (seedWorkflow as { runAs?: unknown }).runAs
+  if (runAs === undefined) {
+    return
+  }
+  if (runAs === 'author') {
+    throw new Error(
+      `runAs: 'author' is not available for a seeded workflow: it is saved by the plugin, not by a user, so it has no author to run as. ` +
+      `Use 'system' (the default for seeded workflows) or 'trigger-user'.`
+    )
+  }
+  if (runAs !== 'system' && runAs !== 'trigger-user') {
+    throw new Error(`runAs must be 'system' or 'trigger-user', got ${JSON.stringify(runAs)}.`)
+  }
+  const userless = seedWorkflow.triggers.find((trigger) => USERLESS_TRIGGER_TYPES.includes(trigger.type))
+  if (runAs === 'trigger-user' && userless) {
+    throw new Error(
+      `runAs: 'trigger-user' cannot be combined with a ${userless.type} trigger, which fires without a user. Use 'system'.`
+    )
+  }
+}
+
 const assertUniqueStepSlugs = (seedWorkflow: SeedWorkflow): void => {
   const nameBySlug = new Map<string, string>()
   for (const stepDef of seedWorkflow.steps) {
@@ -671,6 +701,7 @@ export const seedWorkflows = async (
       // Before anything is read or written, so an invalid definition leaves
       // a workflow seeded from an earlier, valid definition as it was.
       assertUniqueStepSlugs(seedWorkflow)
+      assertSeedableRunAs(seedWorkflow)
 
       // depth: 2 populates each trigger doc and each step's linked automation-steps
       // doc, both required to detect whether the stored workflow still matches.

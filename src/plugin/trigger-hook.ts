@@ -2,6 +2,7 @@ import type { Payload, PayloadRequest } from 'payload'
 
 import { getTransactionID, runAfterCommit, withoutTransaction } from '../core/after-commit.js'
 import { applyTriggerPolicy, getPolicyPlans } from '../core/field-policy.js'
+import { INTERNAL_READ_CONTEXT_KEY } from '../core/run-as.js'
 import { WorkflowExecutor } from '../core/workflow-executor.js'
 import { getPluginConfig } from './get-plugin-config.js'
 import {
@@ -98,6 +99,11 @@ export const createTriggerHook = (config: TriggerConfig) => {
       throw new Error(`No request object found in ${type} hook arguments`)
     }
 
+    // A read the plugin makes for itself (see INTERNAL_READ_CONTEXT_KEY).
+    if (req.context?.[INTERNAL_READ_CONTEXT_KEY]) {
+      return
+    }
+
     const payload = req.payload
     const logger = payload.logger
 
@@ -182,6 +188,10 @@ export const createTriggerHook = (config: TriggerConfig) => {
         }
 
         const context = buildContext(args, firedTrigger, payload)
+
+        // Before the condition, so it only sees what the run's user may
+        // read. `execute` reuses the result.
+        await executor.prepareRunAs(workflow, context, req)
 
         // Evaluate trigger condition if present
         if (firedTrigger.condition) {

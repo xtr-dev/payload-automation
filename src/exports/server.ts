@@ -3,6 +3,8 @@
 
 export { retryWorkflowRun } from '../core/retry-workflow-run.js'
 export { applyFieldPolicy } from '../core/field-policy.js'
+export { getRunAs } from '../core/run-as.js'
+export type { RunAsMode, StepRunAs } from '../core/run-as.js'
 export { findStepResult } from '../core/step-results.js'
 export type { StepResultIdentity } from '../core/step-results.js'
 export type {

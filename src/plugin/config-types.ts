@@ -1,4 +1,4 @@
-import type {CollectionConfig, GlobalConfig, TaskConfig} from "payload"
+import type {CollectionConfig, GlobalConfig, PayloadRequest, TaskConfig} from "payload"
 
 /**
  * A workflow defined in code and created (or brought back in line) on startup.
@@ -75,6 +75,16 @@ export type SeedWorkflow = {
    * runs are always kept. Collection default: empty (keep every run).
    */
   discardRunWhen?: string
+  /**
+   * Whose access the steps act with. A seeded workflow runs as `'system'`
+   * (full access) unless it declares `'trigger-user'`: the user whose
+   * request fired the trigger, or public access when nobody was logged in.
+   * `'trigger-user'` cannot be combined with a scheduled or webhook trigger.
+   * `'author'` is not available here: a workflow defined in code was saved
+   * by nobody, so there is no user to run as, and such a definition is
+   * rejected with a `Failed to seed workflow` error.
+   */
+  runAs?: 'system' | 'trigger-user'
 }
 
 /**
@@ -190,7 +200,8 @@ export type WorkflowsPluginConfig<
      *   `payload.jobs.run()`), so nothing runs until one is set up. Queued
      *   steps see the stored `triggerData` snapshot instead of the live hook
      *   arguments, and run with the job runner's request rather than the
-     *   triggering user's.
+     *   triggering user's. Whose access the steps act with is the workflow's
+     *   "Run as" setting in both modes.
      * - `maxInProcessRetryDelay` (milliseconds, default 5000): the longest
      *   wait between two attempts of a retried step that a queued run sleeps
      *   through inside its job. For a longer `retryDelay` the run is saved as
@@ -338,6 +349,28 @@ export type WorkflowsPluginConfig<
         globals?: { [key in TGlobal]?: string[] }
         hiddenFields?: boolean
         hideFromExpressions?: boolean
+    }
+
+    /**
+     * Settings for the per-workflow "Run as" field, which decides whose
+     * access a workflow's steps act with: its `author` (the user who last
+     * saved it), the `trigger-user`, or `system` (full access).
+     *
+     * - `allowSystem`: who may save a workflow that runs as `system` through
+     *   the admin panel, REST or GraphQL. Called with the request on create
+     *   and on every update of a workflow whose resulting mode is `system`,
+     *   also when another field is what changed. Without it nobody may:
+     *   such a save is refused with a validation error on `runAs`.
+     *   Code that calls the Local API without `overrideAccess: false` is not
+     *   asked; that is how seeded workflows are saved as `system`.
+     *
+     * @example
+     * ```typescript
+     * runAs: { allowSystem: ({ req }) => req.user?.role === 'super-admin' }
+     * ```
+     */
+    runAs?: {
+        allowSystem?: (args: { req: PayloadRequest }) => boolean | Promise<boolean>
     }
 
     /**

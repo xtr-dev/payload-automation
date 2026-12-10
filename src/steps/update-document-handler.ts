@@ -1,5 +1,7 @@
 import type { TaskHandler } from "payload"
 
+import { describeStepError, getRunAs } from '../core/run-as.js'
+
 export const updateDocumentHandler: TaskHandler<'update-document'> = async ({ input, req }) => {
   if (!input) {
     throw new Error('No input provided')
@@ -19,6 +21,10 @@ export const updateDocumentHandler: TaskHandler<'update-document'> = async ({ in
     throw new Error('Update data is required')
   }
 
+  // Who the workflow acts as: full access under "system", otherwise the
+  // run-as user with the host's access control applied (see getRunAs).
+  const { access } = getRunAs(req)
+
   try {
     const parsedData = typeof data === 'string' ? JSON.parse(data) : data
 
@@ -28,7 +34,7 @@ export const updateDocumentHandler: TaskHandler<'update-document'> = async ({ in
       data: parsedData,
       draft: draft || false,
       locale: locale || undefined,
-      req
+      ...access
     })
 
     return {
@@ -40,7 +46,7 @@ export const updateDocumentHandler: TaskHandler<'update-document'> = async ({ in
     }
   } catch (error) {
     return {
-      errorMessage: error instanceof Error ? error.message : 'Failed to update document',
+      errorMessage: describeStepError(error, req, 'update', collectionSlug, 'Failed to update document'),
       state: 'failed'
     }
   }

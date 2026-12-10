@@ -196,6 +196,9 @@ export async function retryWorkflowRun(
         reuseSucceededSteps: options.resumeFromFailedStep
           ? (originalRun.stepResults as PreviousStepResult[] | null | undefined) ?? []
           : undefined,
+        // Under "trigger user" the retry acts as the user recorded on the
+        // original run, not as whoever asks for the retry.
+        runAsFromRun: originalRun as { runAs?: unknown; runAsUser?: unknown },
         startMessage: `Workflow execution started (retry of run ${runId})`,
         // The trigger comes from the original run's stored data; the field
         // policy in force today is applied to it before any step reads it.

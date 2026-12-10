@@ -3,6 +3,7 @@ import type { CollectionConfig } from 'payload'
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
 import { adminUserAccess, resolveCollectionAccess } from './access.js'
+import { createRunRunAsFields } from './run-as-fields.js'
 
 /**
  * WorkflowRuns collection for tracking workflow executions.
@@ -285,6 +286,7 @@ export const createWorkflowRunsCollection = (
       },
       required: true,
     },
+    ...createRunRunAsFields(),
     // Error information
     {
       name: 'error',

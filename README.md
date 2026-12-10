@@ -16,6 +16,7 @@ A workflow automation plugin for PayloadCMS 3.x. Workflows are configured in the
 - Step retries with a delay, per step or as a workflow default, and a run timeout
 - Run history in `workflow-runs`, with retry from a stored run and an optional rule that leaves idle runs out
 - Read-only template workflows seeded from code
+- Per workflow, steps act with the access of its author, of the user who fired the trigger, or with full access
 
 ## Requirements
 
@@ -88,7 +89,7 @@ import type { WorkflowsPluginConfig, SeedWorkflow, TriggerResult } from '@xtr-de
 |------------|------|-------------|
 | Triggers | `automation-triggers` | Reusable trigger definitions: collection hook, global hook, scheduled, webhook, manual |
 | Steps | `automation-steps` | Reusable step definitions: a step type plus its `config` (input) |
-| Workflows | `workflows` | References triggers and steps; each workflow step has a `slug`, optional `inputOverrides`, `condition` and `dependencies` |
+| Workflows | `workflows` | References triggers and steps; each workflow step has a `slug`, optional `inputOverrides`, `condition` and `dependencies`. `runAs` decides whose access the steps act with (see [Run As](#run-as)) |
 | Workflow Runs | `workflow-runs` | Execution history |
 
 Collection hook and global hook triggers share one `hook` field. Globals have fewer hooks than collections (`afterChange`, `afterRead`, `beforeValidate`, `beforeChange`, `beforeRead`, `beforeOperation`), so saving a global hook trigger with any other hook, such as `afterDelete`, is refused with a validation error on `hook`.
@@ -268,6 +269,8 @@ export const SlackNotificationStep: TaskConfig<'slack-notification'> = {
 workflowsPlugin({ steps: [SlackNotificationStep] })
 ```
 
+A step that reads or writes documents should act with the access the workflow runs as: see [Custom steps](#custom-steps) under Run As.
+
 ## Webhook Triggers
 
 Create a trigger of type **Webhook** with a path and a secret, and reference it from a workflow. The plugin serves:
@@ -413,7 +416,7 @@ The plugin can only clean a value when it knows which collection it belongs to. 
 - a task whose handler is a module path string: its output is cleaned on the run, but Payload has already logged it on the job;
 - runs stored before the policy was set. They keep what they hold until they are deleted.
 
-A step still acts with full access: a read-document step can query on a hidden field, and an update-document step can write one. The policy only decides what comes back into the workflow.
+The policy only decides what comes back into the workflow, not what a step may do. In a workflow that runs as `system` a step acts with full access: a read-document step can query on a hidden field, and an update-document step can write one. To limit what steps may do, let the workflow run as a user (see [Run As](#run-as)); the policy is then applied on top of that user's access.
 
 ### Noticing a field that is not there
 
@@ -584,7 +587,7 @@ const seedWorkflows: SeedWorkflow[] = [
 workflowsPlugin({ seedWorkflows, steps: [SendEmailStepTask] })
 ```
 
-A step can declare `retryOnFailure`, `maxRetries` and `retryDelay`, a workflow `errorHandling`, `maxRetries`, `retryDelay` and `timeout` (see [Retries and Timeout](#retries-and-timeout)) and `discardRunWhen` (see [Keeping Idle Runs Out of the History](#keeping-idle-runs-out-of-the-history)). A setting you leave out gets its default when the workflow is created and is not touched afterwards.
+A step can declare `retryOnFailure`, `maxRetries` and `retryDelay`, a workflow `errorHandling`, `maxRetries`, `retryDelay` and `timeout` (see [Retries and Timeout](#retries-and-timeout)), `discardRunWhen` (see [Keeping Idle Runs Out of the History](#keeping-idle-runs-out-of-the-history)) and `runAs`. A seeded workflow runs as `system` (full access, see [Run As](#run-as)) unless it declares `runAs: 'trigger-user'`. `runAs: 'author'` is rejected with a `Failed to seed workflow` error, because a workflow defined in code has no author, and so is `'trigger-user'` together with a scheduled or webhook trigger. A setting you leave out gets its default when the workflow is created and is not touched afterwards.
 
 On every startup a seeded workflow is matched by `slug` and, when its definition in code has changed, updated in place. A trigger whose fields changed (but not its type) keeps its document, so earlier runs still link to it, unless another workflow shares that trigger. Step slugs (by default the slugified step name) must be unique within a workflow; a definition where two steps share one is rejected with a `Failed to seed workflow` error. Seeded workflows can't be updated or deleted through the admin UI or API. See [docs/SEEDING_WORKFLOWS.md](./docs/SEEDING_WORKFLOWS.md) for the full format.
 
@@ -619,7 +622,8 @@ type WorkflowsPluginConfig = {
   // transactions"). 'queue' records a pending run and
   // queues one `automation-workflow-run` job on `queue` (default 'default');
   // the steps run when your job runner processes it, using the stored
-  // triggerData snapshot and the job runner's request.
+  // triggerData snapshot and the job runner's request. Whose access they act
+  // with is the workflow's "Run as" setting in both modes.
   // maxInProcessRetryDelay (ms, default 5000, queue mode only): a step retry
   // delay longer than this pauses the run and re-queues it with `waitUntil`
   // instead of waiting inside the job. See "Retries and Timeout".
@@ -654,6 +658,10 @@ type WorkflowsPluginConfig = {
     hideFromExpressions?: boolean
   }
 
+  // Who may save a workflow that runs as `system` (full access) through the
+  // admin panel, REST or GraphQL. Default: nobody. See "Run As".
+  runAs?: { allowSystem?: (args: { req: PayloadRequest }) => boolean | Promise<boolean> }
+
   // How long (ms) hook handlers cache the list of hook triggers. Edits through
   // this Payload instance clear it immediately; the TTL bounds how long edits
   // from other processes take to apply. 0 disables caching. Default: 60000.
@@ -668,7 +676,7 @@ type WorkflowsPluginConfig = {
 
 ## Access Control
 
-By default every operation on the automation collections, reads included, requires a user who can access /admin: a user from `config.admin.user` who also passes that collection's `access.admin`, if defined. Workflows run HTTP requests and document writes with your application's privileges, step configs can hold credentials, and runs hold response bodies, so a user from any other auth collection is not enough. The plugin's own reads and writes (seeding, execution) use the Local API and are unaffected.
+By default every operation on the automation collections, reads included, requires a user who can access /admin: a user from `config.admin.user` who also passes that collection's `access.admin`, if defined. Workflows run HTTP requests, and document writes with the access their [Run as](#run-as) setting gives them, step configs can hold credentials, and runs hold response bodies, so a user from any other auth collection is not enough. The plugin's own reads and writes (seeding, execution) use the Local API and are unaffected.
 
 Override any operation per collection; operations without an override keep the default:
 
@@ -684,7 +692,125 @@ workflowsPlugin({
 
 Read-only (seeded) workflows, and the triggers and steps they reference, can't be updated or deleted through the API. An `update` or `delete` override doesn't lift that lock: the plugin ANDs it with your function.
 
+## Run As
+
+Every workflow has a **Run as** setting (`runAs`) that decides whose access its steps act with:
+
+| `runAs` | The steps act as | Use it for |
+|---|---|---|
+| `author` | The user who last saved the workflow. | Workflows built in the admin panel. The default for a workflow created there or through REST or GraphQL. |
+| `trigger-user` | The user whose request fired the trigger. Public access when nobody was logged in. | Workflows that should do no more than the person causing them could do by hand. Not available with scheduled and webhook triggers, which fire without a user. |
+| `system` | Nobody: full access (`overrideAccess: true`). | Workflows that must do what no single user may. Saving one is a permission you grant, see below. The default for seeded workflows, and what workflows stored before this setting existed run as. |
+
+Under `author` and `trigger-user` the built-in document steps (`create-document`, `read-document`, `update-document`, `delete-document`) call the Local API with `overrideAccess: false` and that user. Your collections' access control then decides, as it would for a request by that user:
+
+- Collection access applies to every operation. A step the user may not perform fails, and the run with it (subject to `errorHandling`), with an error that names the mode and the user:
+
+  ```
+  Access denied: the workflow runs as its author (users:12), who may not create documents in "orders". (You are not allowed to perform this action.)
+  ```
+
+- A query constraint returned by an access function is applied: a read step returns only the documents the user may read, and reading, updating or deleting a single document outside the constraint fails.
+- Field access applies: a field the user may not read is absent from a step's output, and a field the user may not write is ignored on create and update.
+- Documents populated through relationships (`depth`) are read with the same user's access, at every depth.
+
+The `http-request-step` and `send-email` steps involve no access control and behave the same in every mode. A [field policy](#keeping-fields-out-of-runs) stays the ceiling in every mode, `system` included: it is applied after access control, to whatever the step returned.
+
+### The author
+
+A workflow's author (`runAsAuthor`, a relationship to your auth collections) is set to the logged-in user on every save, whatever the request sends for the field. Editing a workflow therefore makes you its author: it runs with your access from then on, never with that of the user who created it. Code that saves a workflow through the Local API without a user leaves the author as it is.
+
+The user is loaded from the database every time a run starts, so a run uses the account as it is at that moment (its role today, not the role when the workflow was saved). If the account no longer exists, the run is stored as `failed` with an error saying so, and no step runs. An account you deactivate without deleting it still counts as a user; let your access functions refuse it.
+
+### The trigger user
+
+For a collection or global hook, the trigger user is `req.user` of the operation. For `triggerWorkflowById` and `triggerCustomWorkflow` it is the user of the `req` you pass (for `triggerCustomWorkflow` without a `req`, its `user` option, read as an id in the `users` collection). Without a user the run uses public access: what your access functions allow when `req.user` is `null`.
+
+Saving a workflow as `trigger-user` while it has a scheduled or webhook trigger is refused with a validation error on `runAs`, and so is turning the trigger of such a workflow into a scheduled or webhook one (error on the trigger's `type`).
+
+### Who may choose `system`
+
+By default nobody can save a workflow that runs as `system` through the admin panel, REST or GraphQL. Grant it with `runAs.allowSystem`:
+
+```typescript
+workflowsPlugin({
+  runAs: {
+    allowSystem: ({ req }) => req.user?.role === 'super-admin',
+  },
+})
+```
+
+The function is asked on create and on every update of a workflow whose mode is `system` after the save. That includes changing another field of a workflow that already runs as `system`: without the permission such an edit is refused with a validation error on `runAs`, and nothing is saved. To edit it anyway, set **Run as** to `author` or `trigger-user` in the same save; the workflow then runs with that user's access. The plugin refuses rather than switch the mode for you, because a workflow that silently loses access tends to fail later, somewhere else.
+
+Code that calls the Local API without `overrideAccess: false` is not asked: it can already do anything. That is how seeded workflows are saved as `system`. A workflow such code creates without a `runAs` and without a `user` runs as `system`; with a `user` it runs as `author`.
+
+### Triggers and steps of a workflow
+
+What a workflow does is stored in the step documents it references, and when it runs in its triggers; both can be shared between workflows. Editing one of them changes the workflow without saving it, so the same rules apply there. An update of a trigger or step through the admin panel, REST or GraphQL is refused with a 403 when a workflow that uses it:
+
+- runs as `system` and you do not have the `allowSystem` permission, or
+- runs as its `author` and you are not that author. Save the workflow first: you become its author, and can then change its triggers and steps.
+
+Triggers and steps used only by `trigger-user` workflows, or by no workflow, are not restricted beyond the collection's access control. Deleting a trigger or step is not restricted either: it can break a workflow, but not make it do something else.
+
+### The trigger document
+
+A hook hands the plugin its documents with every field, whoever made the request. Under `author` and `trigger-user` the plugin reduces `trigger.doc`, `previousDoc`, `originalDoc`, `data`, the acting user and every document populated inside them to what the run's user may read, before the trigger condition is evaluated and before anything is stored:
+
+- A collection (or global) the user may not read at all: its documents keep only `id`, `createdAt`, `updatedAt` and `_status`.
+- A collection whose read access returns a query constraint: the plugin looks the documents up with the user's access, and those not returned keep only their `id`. A document that cannot be looked up, because a delete hook fired for it or because it is not stored yet (`beforeChange` on create), is treated the same way.
+- A field whose `access.read` refuses the user is removed. The function is called without a document, the way Payload calls it to work out what the admin panel may show. A function that allows a field only on certain documents will usually refuse, so the field is left out of the trigger document even where a read step would return it.
+
+The cost is paid every time a hook reaches such a workflow, before its trigger condition is evaluated (so also when the condition then turns out false): one query to load the user, one call of the read access function and of the field read access functions of each collection that can appear in the trigger document, and one query per collection with a query constraint. Access functions that query the database are therefore queried on every such event. Workflows that run as `system`, and manual, webhook and scheduled triggers, cost nothing extra.
+
+### Queued and retried runs
+
+With `execution.mode: 'queue'` the run stores who it acts as (the mode, and the user's collection and id), never what that user was allowed to do. When a job runner picks the run up, the workflow is read again, the user is loaded again and the trigger data is reduced again. A run whose user was deleted in the meantime fails without running a step.
+
+`retryWorkflowRun` works the same way. Under `trigger-user` the retry acts as the user recorded on the original run, not as the user of the request that asked for the retry; if the original run did not run as `trigger-user` there is no such user, and the retry uses public access. With `resumeFromFailedStep`, step outputs are only reused when the retry acts as the same user in the same mode as the original run; otherwise every step runs again.
+
+### On a run
+
+Each run records `runAs` and `runAsUser` (`{ relationTo, value }`: the auth collection's slug and the user's id, as text, so the record survives the account). Both are shown in the sidebar of the run; the workflow shows **Run as** and its current author in its sidebar. Runs stored before the setting existed have neither and ran as `system`.
+
+### Custom steps
+
+The plugin cannot see into a custom step's handler. A handler that calls the Local API itself acts with full access unless it passes the options on:
+
+```typescript
+import { getRunAs } from '@xtr-dev/payload-automation/server'
+
+handler: async ({ input, req }) => {
+  const { access, mode, user } = getRunAs(req)
+  // access is { overrideAccess, user, req }: spread it into every Local API call.
+  const { docs } = await req.payload.find({ collection: 'orders', where: input.where, ...access })
+  return { output: { docs }, state: 'succeeded' }
+}
+```
+
+`getRunAs(req)` takes the `req` the handler was called with. `mode` is the workflow's `runAs`, `user` the loaded user (`null` under `system` and for an anonymous trigger). Under `author` and `trigger-user`, `access` is `overrideAccess: false` with the user and a request that carries it, and `req.user` in the handler is that user too. Under `system`, and for a task that runs outside a workflow, `access` is `{ overrideAccess: true, req, user: req.user }`, which is what a Local API call does by default. `access` already holds the request, so do not pass your own `req` as well: given a `req` that carries a user, the Local API ignores `user: null` and would act as that user for an anonymous run. A task whose `handler` is a module path string is not wrapped by the plugin and always gets `system`.
+
 ## Upgrading
+
+### Workflows have a "Run as" setting, and new ones run as their author
+
+**Breaking for hosts whose admins build workflows.** A workflow created in the admin panel, or through REST or GraphQL, now runs as its author: its document steps act with the access of the user who last saved it (see [Run As](#run-as)). Before, every workflow acted with full access.
+
+- Existing workflows keep running with full access. They have no `runAs` value, which means `system`; no data migration is needed.
+- Seeded workflows (`seedWorkflows`) run as `system` unless their definition declares `runAs: 'trigger-user'`.
+- Editing an existing workflow in the admin panel is refused until you either grant the editor `runAs.allowSystem`, or set the workflow's **Run as** to `author` or `trigger-user` in that save. The validation error on `runAs` says so. Decide which workflows need full access and grant `allowSystem` to the people who maintain them.
+- The same holds for the triggers and steps an existing workflow uses: updating one is refused (403) for a user without `allowSystem` while a workflow that runs as `system` uses it, and for anyone but the author while a workflow that runs as its author uses it (see [Triggers and steps of a workflow](#triggers-and-steps-of-a-workflow)).
+- A workflow created by your own code with `payload.create` and no `user` runs as `system`, as before. With a `user` (or a `req` that carries one) it now runs as `author`; pass `runAs: 'system'` in `data` to keep full access.
+- Custom steps that should honour the setting must pass `getRunAs(req).access` to their Local API calls (see [Custom steps](#custom-steps)). Unchanged handlers keep acting with full access in every mode.
+- Under `author` and `trigger-user`, a task handler's `req.user` is the run-as user, not the user who fired the trigger. Under `system` it is unchanged.
+
+The database schema changes:
+
+- **Postgres and SQLite with migrations:** run `payload migrate:create` and apply the result. It adds `run_as` to `workflows` and `version_run_as` to `_workflows_v` (on Postgres with the enum types `enum_workflows_run_as` and `enum__workflows_v_version_run_as`), one `<auth collection>_id` column per auth collection to `workflows_rels` and `_workflows_v_rels` (for `runAsAuthor`), and `run_as` (enum `enum_workflow_runs_run_as`), `run_as_user_relation_to` and `run_as_user_value` to `workflow_runs`. All are nullable and no existing row is changed.
+- **Postgres and SQLite in push mode** (development): Payload adds the columns on the next start.
+- **MongoDB:** nothing to do.
+
+The author relationship points at the auth collections that are in the config when the plugin runs, plus `admin.user`. List `workflowsPlugin` after any plugin that adds an auth collection whose users should be able to author workflows. Adding or removing an auth collection later changes the `workflows_rels` columns, which needs a migration like any relationship change.
 
 ### Starting a workflow from code inside a transaction
 

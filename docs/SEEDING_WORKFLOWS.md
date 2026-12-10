@@ -6,7 +6,7 @@
 
 - On each startup (`onInit`), every seed workflow whose `slug` doesn't exist yet is created, together with its triggers (in `automation-triggers`) and steps (in `automation-steps`).
 - A workflow whose `slug` already exists is compared with its definition: `name`, `description`, triggers, steps and the optional settings the definition declares. If nothing changed it is left alone. Otherwise it is updated in place: the workflow keeps its id, and triggers and steps that did not change keep theirs, so existing `workflow-runs` still point at them. Steps are matched by `slug`, triggers by their content, so reordering triggers or steps, or adding one in front, keeps the existing documents. A changed trigger is updated in place when its type stays the same and no other workflow uses it: the document keeps its id, so the runs it fired still link to it, and a scheduled trigger keeps its `lastFiredAt` unless the schedule or timezone itself changed (the collection then starts counting from the time of the change, as it does for an edit in the admin panel). A trigger whose type changes, or one that another workflow also uses, is replaced by a new document; the old one is deleted unless another workflow still uses it, and runs it fired then no longer link to a trigger. A changed step is always replaced by a new document. If the update of the workflow fails, a trigger that was already updated in place gets its previous fields back.
-- The optional settings are a workflow's `errorHandling`, `maxRetries`, `retryDelay`, `timeout` and `discardRunWhen`, and a step's `retryOnFailure`, `maxRetries` and `retryDelay`. A declared setting is written when the workflow is created and restored on startup when the stored value differs. A setting the definition leaves out gets the collection's default on create and is not compared or written afterwards, so removing a setting from the definition does not reset the stored value; declare the value you want instead (for example `retryOnFailure: false`).
+- The optional settings are a workflow's `errorHandling`, `maxRetries`, `retryDelay`, `timeout`, `discardRunWhen` and `runAs`, and a step's `retryOnFailure`, `maxRetries` and `retryDelay`. A declared setting is written when the workflow is created and restored on startup when the stored value differs. A setting the definition leaves out gets the collection's default on create and is not compared or written afterwards, so removing a setting from the definition does not reset the stored value; declare the value you want instead (for example `retryOnFailure: false`).
 - Step retry settings are stored on the step's `automation-steps` document, so changing one replaces that step document like any other step change.
 - Nothing else is written. Other settings on the stored workflow (such as `enabled`) are kept. Removing a workflow from `seedWorkflows` does not delete it.
 - If creating or updating a workflow fails partway, the triggers and steps created for that attempt are deleted again and an existing workflow stays as it was.
@@ -113,10 +113,13 @@ type SeedWorkflow = {
   retryDelay?: number   // Milliseconds before each retry with errorHandling 'retry' (default 1000)
   timeout?: number      // Maximum run duration in milliseconds, 0 for no limit (default 300000)
   discardRunWhen?: string // Bare JSONata; a finished run for which it is true is not stored (default: keep every run)
+  runAs?: 'system' | 'trigger-user' // Whose access the steps act with (default 'system': full access)
 }
 ```
 
 The retry and timeout settings work as described in the README's [Retries and Timeout](../README.md#retries-and-timeout) section. `discardRunWhen` is described under [Keeping Idle Runs Out of the History](../README.md#keeping-idle-runs-out-of-the-history).
+
+`runAs` is described under [Run As](../README.md#run-as). A seeded workflow runs as `system` unless it declares `'trigger-user'`, which makes its steps act with the access of the user whose request fired the trigger. `'author'` is not available: a seeded workflow is saved by the plugin, so it has no author, and the definition is rejected with a `Failed to seed workflow` error. `'trigger-user'` together with a scheduled or webhook trigger is rejected the same way.
 
 Trigger `parameters` by type:
 
