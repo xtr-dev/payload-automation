@@ -107,6 +107,8 @@ A workflow triggered from a hook inside a transaction starts when that transacti
 
 Without a transaction (SQLite by default, a standalone MongoDB, hooks of read operations) the workflow runs inside the hook as before.
 
+The plugin learns about the commit or rollback from the database adapter's `commitTransaction` and `rollbackTransaction`, which Payload calls for every transaction. If your own code ends a transaction another way (through a reference to those methods taken before the plugin loaded, or on the database client directly), the plugin notices within a few seconds that the transaction is gone and runs the waiting workflows, with a warning in the log, because it cannot tell whether the transaction was committed.
+
 With `execution.mode: 'queue'` nothing is deferred: the `pending` run and its job are written inside the transaction, so they are stored or rolled back together with the operation, and the steps run later in your job runner.
 
 A trigger's `condition` and a workflow step's `condition` are bare JSONata expressions (no `{{ }}`). A trigger whose condition is false skips the workflow; a step whose condition is false is recorded as `skipped`.
