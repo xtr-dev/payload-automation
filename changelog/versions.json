@@ -3,6 +3,127 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "0.7.0",
+      "date": "2026-12-10",
+      "commit": "5f326db",
+      "breaking": true,
+      "groups": {
+        "breaking": [
+          {
+            "type": "fix",
+            "scope": "workflows",
+            "description": "remove the unused step position field so Postgres needs no PostGIS (#75)",
+            "commit": "2e22d7b",
+            "hash": "2e22d7b33c4c9d616fd5db38a312c0ba52d351f1",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "features": [
+          {
+            "type": "feat",
+            "scope": "runs",
+            "description": "add redactFields to keep fields of the triggering document out of stored runs (#79)",
+            "commit": "c800d37",
+            "hash": "c800d37c852d55ed128d098886a68d55e371f830",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "fixes": [
+          {
+            "type": "fix",
+            "scope": "seed",
+            "description": "update a changed trigger in place so run history and lastFiredAt survive (#80)",
+            "commit": "5f326db",
+            "hash": "5f326dbfab392cf4596b567f6a09e1d995f812c9",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": "workflows",
+            "description": "refuse duplicate or empty step slugs when a workflow is saved (#78)",
+            "commit": "c706428",
+            "hash": "c706428c4d8e73b6ebe1a47a15627ede0b6848d8",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": "triggers",
+            "description": "start hook-triggered workflows after the triggering transaction commits (#77)",
+            "commit": "405bc06",
+            "hash": "405bc06c5e5789fb982c6206ba89a168bb0b181f",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": "workflows",
+            "description": "remove the unused step position field so Postgres needs no PostGIS (#75)",
+            "commit": "2e22d7b",
+            "hash": "2e22d7b33c4c9d616fd5db38a312c0ba52d351f1",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "other": [
+          {
+            "type": "test",
+            "scope": "runs",
+            "description": "make the rejected step-results assertion independent of the database adapter (#76)",
+            "commit": "ca81b61",
+            "hash": "ca81b61d81afbc66cdad39fbdfa562ff1ad3b70c",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.6.1",
       "date": "2026-11-28",
       "commit": "b7c58ec",

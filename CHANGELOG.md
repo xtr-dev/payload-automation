@@ -2,6 +2,22 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.7.0](https://github.com/xtr-dev/payload-automation/compare/v0.6.1...v0.7.0) - 2026-12-10
+
+### Breaking
+- **workflows:** remove the unused step position field so Postgres needs no PostGIS ([#75](https://github.com/xtr-dev/payload-automation/issues/75)) ([2e22d7b](https://github.com/xtr-dev/payload-automation/commit/2e22d7b33c4c9d616fd5db38a312c0ba52d351f1))
+
+### Features
+- **runs:** add redactFields to keep fields of the triggering document out of stored runs ([#79](https://github.com/xtr-dev/payload-automation/issues/79)) ([c800d37](https://github.com/xtr-dev/payload-automation/commit/c800d37c852d55ed128d098886a68d55e371f830))
+
+### Fixes
+- **seed:** update a changed trigger in place so run history and lastFiredAt survive ([#80](https://github.com/xtr-dev/payload-automation/issues/80)) ([5f326db](https://github.com/xtr-dev/payload-automation/commit/5f326dbfab392cf4596b567f6a09e1d995f812c9))
+- **workflows:** refuse duplicate or empty step slugs when a workflow is saved ([#78](https://github.com/xtr-dev/payload-automation/issues/78)) ([c706428](https://github.com/xtr-dev/payload-automation/commit/c706428c4d8e73b6ebe1a47a15627ede0b6848d8))
+- **triggers:** start hook-triggered workflows after the triggering transaction commits ([#77](https://github.com/xtr-dev/payload-automation/issues/77)) ([405bc06](https://github.com/xtr-dev/payload-automation/commit/405bc06c5e5789fb982c6206ba89a168bb0b181f))
+
+### Other
+- **runs:** make the rejected step-results assertion independent of the database adapter ([#76](https://github.com/xtr-dev/payload-automation/issues/76)) ([ca81b61](https://github.com/xtr-dev/payload-automation/commit/ca81b61d81afbc66cdad39fbdfa562ff1ad3b70c))
+
 ## [0.6.1](https://github.com/xtr-dev/payload-automation/compare/v0.6.0...v0.6.1) - 2026-11-28
 
 ### Fixes
