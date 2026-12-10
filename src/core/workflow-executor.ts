@@ -5,7 +5,7 @@ import {
   resolveStepInput as resolveInput,
   type ExpressionContext
 } from './expression-engine.js'
-import { getTransactionID } from './after-commit.js'
+import { getTransactionID, withoutTransaction } from './after-commit.js'
 import {
   applyStepOutputPolicy,
   applyTriggerPolicy,
@@ -1368,6 +1368,8 @@ export class WorkflowExecutor {
     firedTrigger?: any,
     options: ExecuteOptions = {}
   ): Promise<number | string> {
+    req = await this.requestForRun(req)
+
     this.logger.info({
       workflowId: workflow.id,
       workflowName: workflow.name,
@@ -1467,6 +1469,30 @@ export class WorkflowExecutor {
   }
 
   /**
+   * The request a run does its own reads and writes with.
+   *
+   * A caller's request that is part of an open transaction is used as it is:
+   * the caller decided that the run's records belong to that transaction
+   * (a queued run and its job, written by a hook, are stored or rolled back
+   * with the triggering change).
+   *
+   * Any other request is only shared as far as the user, locale and context
+   * go. The run gets a view of it with a `transactionID` of its own, because
+   * Payload opens a transaction for each write on the request it is given
+   * and leaves its id there until the commit. On the caller's request that
+   * transaction would be picked up by whatever else uses the request at the
+   * same moment: a second workflow started from the same request, or the
+   * caller's own operations. Those would then write in a transaction that
+   * the run commits under them, which MongoDB answers with an error.
+   */
+  private async requestForRun(req: PayloadRequest): Promise<PayloadRequest> {
+    if (!req || await getTransactionID(req) !== undefined) {
+      return req
+    }
+    return withoutTransaction(req)
+  }
+
+  /**
    * The earlier step results a repeated run may reuse. Outputs are what the
    * earlier run's user could read, so they are only reused when this run
    * acts as the same user in the same mode; otherwise every step runs again.
@@ -1500,6 +1526,8 @@ export class WorkflowExecutor {
    * never what that user was allowed to do.
    */
   async executeQueuedRun(workflowRunId: number | string, req: PayloadRequest): Promise<void> {
+    req = await this.requestForRun(req)
+
     const workflowRun = await this.payload.findByID({
       collection: 'workflow-runs',
       id: workflowRunId,
@@ -1902,7 +1930,15 @@ export class WorkflowExecutor {
 
           let result: StepResult
           try {
-            result = await this.executeStep(workflow, step, context, req, jobMeta, run, resume)
+            // Each step gets a request of its own as far as transactions go.
+            // Payload opens a transaction per write on the request it is
+            // given, and an operation that finds one open on that request
+            // joins it. Steps sharing the run's request would therefore write
+            // in each other's transactions: on MongoDB the server rejects
+            // commands that reach it concurrently on one transaction, and on
+            // every database a step's bookkeeping would be committed or
+            // rolled back together with that of another step.
+            result = await this.executeStep(workflow, step, context, withoutTransaction(req), jobMeta, run, resume)
           } catch (error) {
             // executeStep reports failed attempts in its result; this is an
             // error outside an attempt (e.g. while resolving the input).

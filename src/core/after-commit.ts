@@ -1,6 +1,6 @@
 import type { Payload, PayloadRequest } from 'payload'
 
-import { isolateObjectProperty } from 'payload'
+import { getDataLoader, isolateObjectProperty } from 'payload'
 
 import { describeError } from '../utils/describe-error.js'
 import { getSharedState } from './shared-state.js'
@@ -304,14 +304,26 @@ export const runAfterCommit = (
 }
 
 /**
- * A view of `req` that is not part of any transaction, for work that runs
- * after the request's transaction has ended. Operations given this request
- * open and commit transactions of their own. Everything else (user, locale,
- * context, payload) is read from, and written to, the original request.
+ * A view of `req` that is not part of any transaction, for work that must
+ * not share one with the rest of the request: a run that starts after the
+ * request's transaction has ended, or one of several steps that run at the
+ * same time. Operations given this view open and commit transactions of
+ * their own.
+ *
+ * The view also has a data loader of its own. Payload's data loader (which
+ * populates relationships) belongs to one request and, for every document it
+ * loads, writes the transaction of whoever asked onto that request. Sharing
+ * the original request's loader would put this view's transactions on the
+ * original request, and views used at the same time would overwrite each
+ * other's transaction while a read is under way.
+ *
+ * Everything else (user, locale, context, payload) is read from, and written
+ * to, the original request.
  */
 export const withoutTransaction = (req: PayloadRequest): PayloadRequest => {
-  const isolated = isolateObjectProperty(req, 'transactionID')
+  const isolated = isolateObjectProperty(req, ['transactionID', 'payloadDataLoader'])
   delete isolated.transactionID
+  isolated.payloadDataLoader = getDataLoader(isolated)
   return isolated
 }
 
