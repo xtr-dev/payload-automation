@@ -250,4 +250,20 @@ describe('triggerCustomWorkflow', () => {
     expect(accepted).toMatchObject([{ status: 'triggered', workflowId }])
     expect(await allRuns(payload)).toHaveLength(1)
   })
+
+  // 'failed' used to stand in for the id, which read as the id of a run.
+  it('reports a workflow that fails before its run exists with an empty run id', async () => {
+    const workflowId = await createManualWorkflow(payload)
+    const workflow = await payload.findByID({ collection: 'workflows', id: workflowId, depth: 0 })
+    const [{ step }] = workflow.steps as Array<{ step: number | string }>
+    // Without its step document the workflow cannot be resolved into steps.
+    await payload.delete({ collection: 'automation-steps', id: step })
+
+    const results = await triggerCustomWorkflow(payload, {})
+
+    expect(results).toHaveLength(1)
+    expect(results[0]).toMatchObject({ runId: '', status: 'failed', workflowId })
+    expect(results[0].error).toBeTruthy()
+    expect(await allRuns(payload)).toHaveLength(0)
+  })
 })

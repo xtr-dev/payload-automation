@@ -8,6 +8,10 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 ## Unreleased (after 0.9.0)
 
+### `runId` is an empty string whenever no run exists
+
+**Breaking for code that compares `runId` with `'failed'`.** `triggerCustomWorkflow` returned `runId: 'failed'` for a workflow that failed before its run was created (a step document that is gone, a request whose transaction has ended). That result now has `runId: ''`, like a deferred and a skipped result. Test `status === 'failed'` for the failure and `runId !== ''` for "a run exists". `triggerWorkflowById` throws in those cases and is unchanged.
+
 ### Only published workflows run
 
 **Breaking: publish the workflows that should keep running.** A workflow whose `_status` is `draft` no longer runs, whatever starts it. Up to 0.9.0 a draft ran like a published workflow and `enabled` was the only switch.

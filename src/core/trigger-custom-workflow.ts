@@ -75,8 +75,9 @@ export interface TriggerResult {
   discarded?: boolean
   error?: string
   /**
-   * The id of the run. An empty string when no run exists: on a deferred
-   * result and on a skipped one.
+   * The id of the run. An empty string whenever no run exists: on a deferred
+   * result, on a skipped one, and on a failed one whose workflow failed
+   * before its run was created.
    */
   runId: number | string
   /**
@@ -369,7 +370,9 @@ export async function triggerCustomWorkflow(
 
           return {
             error: error instanceof Error ? error.message : 'Unknown error',
-            runId: createdRunId?.toString() ?? 'failed',
+            // An empty string when the workflow failed before its run existed,
+            // as on every other result without a run.
+            runId: createdRunId?.toString() ?? '',
             status: 'failed',
             workflowId: workflow.id.toString(),
             workflowName: workflow.name as string
@@ -404,7 +407,7 @@ export async function triggerCustomWorkflow(
         }, 'Failed to execute workflow')
         results.push({
           error,
-          runId: 'failed',
+          runId: '',
           status: 'failed',
           workflowId: workflow.id.toString(),
           workflowName: workflow.name as string
