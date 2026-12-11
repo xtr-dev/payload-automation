@@ -83,7 +83,7 @@ describe('a step input expression that fails', () => {
     }
     const workflow = await payload.create({
       collection: 'workflows',
-      data: { name: 'input failure', slug: `input-failure-${uniqueId()}`, triggers: [trigger.id], steps: workflowSteps, ...settings },
+      data: { _status: 'published', name: 'input failure', slug: `input-failure-${uniqueId()}`, triggers: [trigger.id], steps: workflowSteps, ...settings },
     })
     return String(workflow.id)
   }

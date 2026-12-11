@@ -38,6 +38,7 @@ const seedAutomationDocuments = async (payload: Payload) => {
   const workflow = await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'Seeded workflow',
       slug: 'seeded-workflow',
       triggers: [trigger.id],
@@ -128,6 +129,7 @@ describe('automation collection access control', () => {
       payload.create({
         collection: 'workflows',
         data: {
+          _status: 'published',
           name: 'Exfiltrate',
           slug: 'exfiltrate',
           enabled: true,
@@ -170,6 +172,7 @@ describe('automation collection access control', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'Admin workflow',
         slug: 'admin-workflow',
         triggers: [trigger.id],
@@ -241,13 +244,13 @@ describe('automation collection access control', () => {
 
     const readOnly = await payload.create({
       collection: 'workflows',
-      data: { name: 'Seeded template', slug: 'seeded-template', readOnly: true },
+      data: { _status: 'published', name: 'Seeded template', slug: 'seeded-template', readOnly: true },
     })
     // Created by the admin, so it runs as its author; a workflow created
     // without a user runs as system, which an admin may not save by default.
     const editable = await payload.create({
       collection: 'workflows',
-      data: { name: 'Editable workflow', slug: 'editable-workflow' },
+      data: { _status: 'published', name: 'Editable workflow', slug: 'editable-workflow' },
       user,
     })
 
@@ -352,6 +355,7 @@ describe('automation collection access control', () => {
       payload.create({
         collection: 'workflows',
         data: {
+          _status: 'published',
           name: 'Exfiltrate',
           slug: 'exfiltrate',
           enabled: true,
@@ -468,6 +472,7 @@ describe('automation collection access control', () => {
     const readOnly = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'Seeded template',
         slug: 'seeded-template',
         readOnly: true,
@@ -477,7 +482,7 @@ describe('automation collection access control', () => {
     })
     const editable = await payload.create({
       collection: 'workflows',
-      data: { name: 'Editable workflow', slug: 'editable-workflow' },
+      data: { _status: 'published', name: 'Editable workflow', slug: 'editable-workflow' },
     })
 
     // The override is in effect: an anonymous update of an unlocked workflow succeeds.

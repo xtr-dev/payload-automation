@@ -99,6 +99,7 @@ describe('step inputs with keys named like auth secrets', () => {
     await payload!.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'secret inputs',
         slug: `secret-inputs-${uniqueId()}`,
         steps: [{ slug: 'the-step', step: step.id, stepName: 'the step' }],

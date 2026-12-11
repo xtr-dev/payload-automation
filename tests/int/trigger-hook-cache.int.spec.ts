@@ -42,6 +42,7 @@ const createWorkflowFor = async (payload: Payload, hook: string) => {
   await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: `on posts ${hook}`,
       slug: `on-posts-${hook}-${uniqueId()}`,
       triggers: [trigger.id],

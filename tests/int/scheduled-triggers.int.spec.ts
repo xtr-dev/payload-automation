@@ -65,6 +65,7 @@ const createScheduledWorkflow = async (
   const workflow = await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'scheduled workflow',
       slug: `scheduled-${uniqueId()}`,
       enabled,

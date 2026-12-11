@@ -71,6 +71,7 @@ const createUsersWorkflow = async (payload: Payload) => {
   await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'on users afterChange',
       slug: `on-users-${uniqueId()}`,
       triggers: [trigger.id],
@@ -94,6 +95,7 @@ const createPostsWorkflow = async (payload: Payload, stepType: string = noopTask
   await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'on posts afterChange',
       slug: `on-posts-${uniqueId()}`,
       triggers: [trigger.id],
@@ -251,6 +253,7 @@ describe('workflow execution options', () => {
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'probe req',
         slug: `probe-req-${uniqueId()}`,
         triggers: [trigger.id],

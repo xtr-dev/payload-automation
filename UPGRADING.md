@@ -8,6 +8,50 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 ## Unreleased (after 0.9.0)
 
+### Only published workflows run
+
+**Breaking: publish the workflows that should keep running.** A workflow whose `_status` is `draft` no longer runs, whatever starts it. Up to 0.9.0 a draft ran like a published workflow and `enabled` was the only switch.
+
+What to do before or right after you upgrade:
+
+1. List the enabled workflows that are still drafts:
+
+   ```typescript
+   const { docs } = await payload.find({
+     collection: 'workflows',
+     where: { and: [{ enabled: { equals: true } }, { _status: { equals: 'draft' } }] },
+     pagination: false,
+   })
+   ```
+
+2. Publish the ones that should run, in the admin panel (*Publish changes*) or from code:
+
+   ```typescript
+   await payload.update({ collection: 'workflows', id, data: { _status: 'published' } })
+   ```
+
+3. Code that creates workflows through the Local API or REST: add `_status: 'published'` to the data. Without it Payload stores a draft.
+
+The plugin logs one warning at startup with the number and names of enabled workflows that are drafts (`2 enabled workflows are drafts and do not run: …`), so the ones you missed show up in the log.
+
+Workflows from `seedWorkflows` need nothing: they are stored as published, and the ones an earlier version stored as drafts are published at startup, before any trigger can fire.
+
+What each way of starting a workflow does with a draft:
+
+| Started by | A draft workflow |
+|---|---|
+| Collection and global hooks | Is not started. Nothing is stored |
+| Scheduled trigger | Is not started, and gets no entry in the result of `runScheduledTriggers`. The occurrence is used up, as for a disabled workflow |
+| Webhook | Is not started and gets no entry in the response, as for a disabled workflow |
+| `triggerWorkflowById` | Resolves to `{ status: 'skipped', reason: 'draft', runId: '' }` and logs a warning |
+| `triggerCustomWorkflow` | The same result as that workflow's entry in the array |
+| `retryWorkflowRun` | Throws: the run of a workflow that was unpublished since cannot be retried until it is published again |
+| A queued run (`execution.mode: 'queue'`) whose workflow is unpublished before its job runs, also one that waits for a step retry | Ends as `failed` with the reason; no step runs |
+
+A published workflow with a newer draft (*Save draft* on a published workflow) keeps running as it was published; the draft runs once it is published. Unpublishing a workflow stops it.
+
+`TriggerResult` has a new optional field `reason` (`'draft'` or `'condition'`) on skipped results. No schema change.
+
 ### A step input expression that fails now fails the step
 
 **Breaking.** A step input wrapped in `{{ }}` whose expression did not parse, failed while it ran, or took longer than 5 seconds used to be handed to the step as its own text, braces included: the step ran with it (an email sent to the address `{{trigger.doc.email}}`) and the run was stored as `completed`. The step now fails before its task runs, with the error `The expression in input "<path>" could not be evaluated: <reason>`. Its retry policy does not apply; the workflow's `errorHandling` does, so under `stop` (the default) and `retry` the run ends as `failed`.

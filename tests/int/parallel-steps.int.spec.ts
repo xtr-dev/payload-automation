@@ -122,6 +122,7 @@ describe('requests of runs and steps', () => {
     await instance.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'parallel steps',
         slug: `parallel-${uniqueId()}`,
         errorHandling,
@@ -238,6 +239,7 @@ describe('requests of runs and steps', () => {
     const workflow = await instance.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'manual workflow',
         slug: `manual-${uniqueId()}`,
         triggers: [trigger.id],

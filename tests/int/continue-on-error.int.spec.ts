@@ -83,6 +83,7 @@ describe("errorHandling: 'continue'", () => {
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'continue on error',
         slug: `continue-${uniqueId()}`,
         errorHandling: 'continue',

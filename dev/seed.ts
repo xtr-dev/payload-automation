@@ -108,6 +108,7 @@ export const seed = async (payload: Payload) => {
   await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'Log Post Changes',
       description: 'Logs when a post is created or updated',
       enabled: true,
@@ -127,6 +128,7 @@ export const seed = async (payload: Payload) => {
   await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'Notify on Publish',
       description: 'Sends a notification when a post is published',
       enabled: true,

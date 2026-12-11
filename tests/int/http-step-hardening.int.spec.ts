@@ -116,6 +116,7 @@ describe('HTTP request step', () => {
     await payload!.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'http step',
         slug: `http-step-${uniqueId()}`,
         steps: [{ slug: 'the-step', step: step.id, stepName: 'the step' }],

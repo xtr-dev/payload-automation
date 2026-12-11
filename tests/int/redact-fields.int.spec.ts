@@ -156,6 +156,7 @@ describe('redactFields', () => {
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'on orders afterChange',
         slug: `on-orders-${uniqueId()}`,
         triggers: [trigger.id],
@@ -351,6 +352,7 @@ describe('redactFields', () => {
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'read an order',
         slug: `read-order-${uniqueId()}`,
         triggers: [trigger.id],

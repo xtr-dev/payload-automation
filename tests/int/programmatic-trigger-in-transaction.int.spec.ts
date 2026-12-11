@@ -117,6 +117,7 @@ describe('workflows started from code inside a database transaction', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'look up a post',
         slug: `lookup-${uniqueId()}`,
         triggers: [trigger.id],
@@ -509,6 +510,7 @@ describe('workflows started from code inside a database transaction', () => {
       const workflow = await payload.create({
         collection: 'workflows',
         data: {
+          _status: 'published',
           name: 'scheduled workflow',
           slug: `scheduled-${uniqueId()}`,
           triggers: [trigger.id],

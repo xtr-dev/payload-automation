@@ -6,6 +6,7 @@ import { getPluginConfig } from '../plugin/get-plugin-config.js'
 import { getPluginLogger } from '../plugin/logger.js'
 import { transactionEndedMessage } from './transaction-ended.js'
 import { type ExecutionContext, type PayloadWorkflow, WorkflowExecutor } from './workflow-executor.js'
+import { draftWorkflowMessage, isDraftWorkflow } from './workflow-status.js'
 
 export interface CustomTriggerOptions {
   /**
@@ -79,11 +80,18 @@ export interface TriggerResult {
    */
   runId: number | string
   /**
-   * `'skipped'`: the workflow was not started, because the `condition` of
-   * its trigger document was false for this call's data (or could not be
-   * evaluated, which counts as false). No run was created or stored and
-   * `runId` is an empty string. A workflow with several trigger documents of
-   * the type that was fired is skipped only when none of them lets it start.
+   * Only on a skipped result: why the workflow was not started.
+   * - `'draft'`: the workflow is a draft (`_status: 'draft'`). Only published
+   *   workflows run.
+   * - `'condition'`: the `condition` of its trigger document was false for
+   *   this call's data, or could not be evaluated, which counts as false. A
+   *   workflow with several trigger documents of the type that was fired is
+   *   skipped only when none of them lets it start.
+   */
+  reason?: 'condition' | 'draft'
+  /**
+   * `'skipped'`: the workflow was not started; `reason` says why. No run was
+   * created or stored and `runId` is an empty string.
    */
   status: 'failed' | 'skipped' | 'triggered'
   workflowId: string
@@ -139,10 +147,16 @@ const selectFiredTrigger = async (
 }
 
 /**
- * What the caller gets back for a workflow whose trigger condition kept it
- * from starting. There is no run, hence the empty `runId`.
+ * What the caller gets back for a workflow that was not started because it
+ * is a draft or because its trigger condition was false. There is no run,
+ * hence the empty `runId`.
  */
-const skippedResult = (workflowId: string, workflowName: string): TriggerResult => ({
+const skippedResult = (
+  workflowId: string,
+  workflowName: string,
+  reason: NonNullable<TriggerResult['reason']>
+): TriggerResult => ({
+  reason,
   runId: '',
   status: 'skipped',
   workflowId,
@@ -177,10 +191,15 @@ const deferredResult = (
  * Workflows with `enabled: false` are left out. Resolves to one result per
  * enabled workflow with such a trigger; an empty array when there is none.
  *
+ * A draft workflow (`_status: 'draft'`) is not started: only published
+ * workflows run. Its result has `status: 'skipped'`, `reason: 'draft'` and
+ * an empty `runId`.
+ *
  * A trigger document's `condition` is evaluated against this call's context
  * (`trigger.data`, `trigger.type`, `trigger.triggeredAt`, `trigger.user`),
  * as it is for a hook trigger. A workflow whose condition is false is not
- * started and its result has `status: 'skipped'` and an empty `runId`.
+ * started and its result has `status: 'skipped'`, `reason: 'condition'` and
+ * an empty `runId`.
  *
  * With a `req` that is part of an open database transaction the workflows
  * start after its commit, and every result is a deferred one (see
@@ -267,6 +286,18 @@ export async function triggerCustomWorkflow(
         continue
       }
 
+      // Reported instead of left out, so the caller can tell a workflow that
+      // waits to be published from one that does not exist.
+      if (isDraftWorkflow(workflow)) {
+        logger.warn({
+          triggerSlug: slug,
+          workflowId: workflow.id.toString(),
+          workflowName: workflow.name
+        }, draftWorkflowMessage(workflow.id))
+        results.push(skippedResult(workflow.id.toString(), workflow.name as string, 'draft'))
+        continue
+      }
+
       // Create execution context
       const context: ExecutionContext = {
         steps: {},
@@ -291,7 +322,7 @@ export async function triggerCustomWorkflow(
           workflowId: workflow.id.toString(),
           workflowName: workflow.name
         }, 'Workflow skipped due to unmet trigger condition')
-        results.push(skippedResult(workflow.id.toString(), workflow.name as string))
+        results.push(skippedResult(workflow.id.toString(), workflow.name as string, 'condition'))
         continue
       }
 
@@ -404,10 +435,17 @@ export async function triggerCustomWorkflow(
  * trigger of type `triggerSlug`, or is disabled (`enabled: false`), and when
  * `req` carries a database transaction that has already ended.
  *
+ * A draft workflow (`_status: 'draft'`) is not started, because only
+ * published workflows run: the call resolves to a result with
+ * `status: 'skipped'`, `reason: 'draft'` and an empty `runId`, and nothing is
+ * stored. A published workflow with a newer unpublished draft runs as it was
+ * published.
+ *
  * A trigger document's `condition` is evaluated against `trigger.data` (the
  * `data` argument), as it is for a hook trigger. When it is false the
  * workflow is not started and the call resolves to a result with
- * `status: 'skipped'` and an empty `runId`; nothing is stored. With several
+ * `status: 'skipped'`, `reason: 'condition'` and an empty `runId`; nothing is
+ * stored. With several
  * trigger documents of type `triggerSlug`, the first one that has no
  * condition or a true one is fired.
  *
@@ -493,6 +531,14 @@ export async function triggerWorkflowById(
   const workflowIdText = workflow.id.toString()
   const name = workflow.name as string
 
+  // Not thrown like the refusals above: a draft is an ordinary state of a
+  // workflow that is being written, and the caller gets the same kind of
+  // answer as for a trigger condition that is false.
+  if (isDraftWorkflow(workflow)) {
+    logger.warn({ triggerSlug, workflowId }, draftWorkflowMessage(workflowIdText))
+    return skippedResult(workflowIdText, name, 'draft')
+  }
+
   // Decided now, also when the run itself waits for the caller's transaction
   // to commit: a hook evaluates its trigger's condition at the moment it
   // fires, too.
@@ -502,7 +548,7 @@ export async function triggerWorkflowById(
       triggerSlug,
       workflowId
     }, 'Workflow skipped due to unmet trigger condition')
-    return skippedResult(workflowIdText, name)
+    return skippedResult(workflowIdText, name, 'condition')
   }
 
   const runWorkflow = async (runReq: PayloadRequest): Promise<TriggerResult> => {

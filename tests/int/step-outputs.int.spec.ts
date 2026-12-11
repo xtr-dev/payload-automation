@@ -55,6 +55,7 @@ const createWorkflow = async (payload: Payload) => {
   await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'produce then consume',
       slug: `produce-consume-${uniqueId()}`,
       triggers: [trigger.id],
@@ -145,6 +146,7 @@ describe('step outputs', () => {
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'slug and name keys',
         slug: `slug-name-${uniqueId()}`,
         triggers: [trigger.id],

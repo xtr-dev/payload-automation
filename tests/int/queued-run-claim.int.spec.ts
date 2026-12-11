@@ -31,7 +31,7 @@ const claimFor = (payload: Payload): Claim => {
 const createRun = async (payload: Payload, status: string) => {
   const workflow = await payload.create({
     collection: 'workflows',
-    data: { name: 'claim test', slug: `claim-${uniqueId()}` },
+    data: { _status: 'published', name: 'claim test', slug: `claim-${uniqueId()}` },
   })
   return payload.create({
     collection: 'workflow-runs',

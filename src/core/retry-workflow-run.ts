@@ -11,6 +11,7 @@ import {
   type PreviousStepResult,
   WorkflowExecutor
 } from './workflow-executor.js'
+import { draftWorkflowMessage, isDraftWorkflow } from './workflow-status.js'
 
 export interface RetryWorkflowRunOptions {
   /**
@@ -105,7 +106,7 @@ const relationId = (value: unknown): number | string | undefined => {
  *
  * A failing step does not make this throw: the returned run then has
  * `status: 'failed'`. It does throw when the original run is missing, still
- * pending or running, or the workflow no longer exists, and when
+ * pending or running, the workflow no longer exists or is a draft, and when
  * `options.req` carries a database transaction that has already ended.
  *
  * With `options.req` inside an open database transaction (the `req` of a
@@ -152,6 +153,16 @@ export async function retryWorkflowRun(
     depth: 2,
     req
   })
+
+  // A retry runs the workflow as it is stored now. For a workflow that was
+  // unpublished since the original run (or whose run predates the rule that
+  // drafts do not run) that is a draft nobody released, so it is refused
+  // like the other states a retry cannot start from. This differs from a
+  // disabled workflow, which a retry does run: `enabled` only stops
+  // triggers, while a draft's content is not meant to run at all.
+  if (isDraftWorkflow(workflow)) {
+    throw new Error(`Workflow run ${String(runId)} cannot be retried: ${draftWorkflowMessage(workflowId)}`)
+  }
 
   const firedTriggerId = relationId(originalRun.firedTrigger)
   let firedTrigger: undefined | { id: number | string; name?: string }

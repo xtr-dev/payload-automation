@@ -105,6 +105,7 @@ describe('registering step types in the host jobs config', () => {
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'jobs shape',
         slug: `jobs-shape-${uniqueId()}`,
         steps: [{ slug: 'noop', step: step.id, stepName: 'noop' }],

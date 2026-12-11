@@ -35,6 +35,7 @@ const createWorkflow = async (payload: Payload) => {
   return payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'slugged steps',
       slug: `slugged-${uniqueId()}`,
       triggers: [trigger.id],
