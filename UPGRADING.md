@@ -1,0 +1,124 @@
+# Upgrading `@xtr-dev/payload-automation`
+
+What to do, and what behaves differently, when you move to a newer version. Newest first. Every entry names the version that introduced the change; the full list of changes per version is in [CHANGELOG.md](./CHANGELOG.md).
+
+Until 1.0, minor versions (0.x) can contain breaking changes.
+
+A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
+
+## Unreleased (after 0.8.0)
+
+### Transaction handling comes from `@xtr-dev/payload-tx`
+
+The plugin's own code for database transactions was replaced by [`@xtr-dev/payload-tx`](https://github.com/xtr-dev/payload-tx), which is installed with the plugin ([#90](https://github.com/xtr-dev/payload-automation/pull/90)). No schema change and no change to the plugin's options or functions. What you can notice:
+
+- One warning in the log at startup when the database has no transactions (see [Databases without transactions](./docs/transactions.md#databases-without-transactions)). `PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING=true` turns it off.
+- A hook or a call (`triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun`, `runScheduledTriggers`) whose `req` still carries a transaction that the database has already ended starts no workflow: the hook logs a warning, the functions throw or return a failed result (see [A request whose transaction has already ended](./docs/transactions.md#a-request-whose-transaction-has-already-ended)). Up to 0.8.0 the workflow ran at once, also when the transaction had been rolled back.
+- A workflow that was waiting for a commit is dropped when Postgres or SQLite could not commit the transaction because a statement in it had failed. Up to 0.8.0 it ran although nothing was stored.
+- Claiming a queued run or a scheduled trigger's occurrence also moves the `updatedAt` of that `workflow-runs` or `automation-triggers` document.
+
+## 0.8.0
+
+### Workflows have a "Run as" setting, and new ones run as their author
+
+**Breaking for hosts whose admins build workflows** ([#86](https://github.com/xtr-dev/payload-automation/issues/86)). A workflow created in the admin panel, or through REST or GraphQL, runs as its author from 0.8.0 on: its document steps act with the access of the user who last saved it (see [Run As](./docs/run-as.md)). Up to 0.7.1 every workflow acted with full access.
+
+- Workflows stored before 0.8.0 keep running with full access. They have no `runAs` value, which means `system`; no data migration is needed. Runs stored before 0.8.0 have no `runAs` and `runAsUser` and ran as `system`.
+- Seeded workflows (`seedWorkflows`) run as `system` unless their definition declares `runAs: 'trigger-user'`.
+- Editing a workflow stored before 0.8.0 in the admin panel is refused until you either grant the editor `runAs.allowSystem`, or set the workflow's **Run as** to `author` or `trigger-user` in that save. The validation error on `runAs` says so. Decide which workflows need full access and grant `allowSystem` to the people who maintain them.
+- The same holds for the trigger and step documents such a workflow uses: updating one is refused (403) for a user without `allowSystem` while a workflow that runs as `system` uses it, and for anyone but the author while a workflow that runs as its author uses it (see [Trigger and step documents of a workflow](./docs/run-as.md#trigger-and-step-documents-of-a-workflow)).
+- A workflow created by your own code with `payload.create` and no `user` runs as `system`, as it did in 0.7. With a `user` (or a `req` that carries one) it runs as `author`; pass `runAs: 'system'` in `data` to keep full access.
+- Custom steps that should honour the setting must pass `getRunAs(req).access` to their Local API calls (see [Custom steps](./docs/run-as.md#run-as-in-custom-steps)). Handlers that are not changed keep acting with full access in every mode.
+- Under `author` and `trigger-user`, a task handler's `req.user` is the run-as user, not the user who fired the trigger. Under `system` it is the same as in 0.7.
+
+The database schema changes:
+
+- **Postgres and SQLite with migrations:** run `payload migrate:create` and apply the result. It adds `run_as` to `workflows` and `version_run_as` to `_workflows_v` (on Postgres with the enum types `enum_workflows_run_as` and `enum__workflows_v_version_run_as`), one `<auth collection>_id` column per auth collection to `workflows_rels` and `_workflows_v_rels` (for `runAsAuthor`), and `run_as` (enum `enum_workflow_runs_run_as`), `run_as_user_relation_to` and `run_as_user_value` to `workflow_runs`. All are nullable and no existing row is changed.
+- **Postgres and SQLite in push mode** (development): Payload adds the columns on the next start.
+- **MongoDB:** nothing to do.
+
+The author relationship points at the auth collections that are in the config when the plugin runs, plus `admin.user`. List `workflowsPlugin` after any plugin that adds an auth collection whose users should be able to author workflows. Adding or removing an auth collection later changes the `workflows_rels` columns, which needs a migration like any relationship change.
+
+### `fieldPolicy` replaces `redactFields`
+
+`fieldPolicy` ([#84](https://github.com/xtr-dev/payload-automation/issues/84)) adds allowlists and applies every rule to documents reached through relationships. `redactFields`, the option 0.7.0 introduced, keeps working. Each of its lists is a denylist:
+
+```typescript
+redactFields: { collections: { orders: ['accessToken'] }, hiddenFields: true, hideFromExpressions: true }
+// is the same as
+fieldPolicy: { collections: { orders: { deny: ['accessToken'] } }, hiddenFields: true, hideFromExpressions: true }
+```
+
+Both options can be set; denylists for the same slug are merged. A slug with an allowlist in `fieldPolicy` must not also appear in `redactFields`: that is rejected when the config is built.
+
+One behaviour changed for existing `redactFields` users: from 0.8.0 a list applies to documents of that collection wherever a workflow reaches them, including through relationships. In 0.7 it only applied to the document the plugin was handed.
+
+No schema change.
+
+## 0.7.1
+
+### Starting a workflow from code inside a transaction
+
+`triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun` and `runScheduledTriggers` called with a `req` that is part of an open database transaction (Postgres, a MongoDB replica set, SQLite with `transactionOptions`) start the workflow when that transaction has committed, and return a result with `deferred: true` and a `completion` promise ([#81](https://github.com/xtr-dev/payload-automation/issues/81); see [Calls from code inside a transaction](./docs/transactions.md#calls-from-code-inside-a-transaction)). Up to 0.7.0 such a call failed its first step on Postgres and on a MongoDB replica set, and never returned on SQLite.
+
+Code that reads `runId`, or the returned run of `retryWorkflowRun`, right after such a call must read it from `completion` instead. Calls without a `req`, with a `req` outside a transaction, or in queue mode are not affected. No schema change.
+
+## 0.7.0
+
+### Workflows triggered inside a transaction run after the commit
+
+Hosts on Postgres, on a MongoDB replica set, or on SQLite with `transactionOptions`: a workflow triggered from a collection or global hook starts when the triggering operation's transaction has committed, and not at all when it is rolled back ([#77](https://github.com/xtr-dev/payload-automation/issues/77); see [Hooks and database transactions](./docs/transactions.md#hooks-and-database-transactions)). Up to 0.6.1 such workflows failed at their first step on Postgres; on MongoDB with transactions they ran inside the hook, so steps could act on a change that was later rolled back, and a workflow on a `before*` hook ran before the change was written. No schema change.
+
+### The `position` field on workflow steps was removed
+
+**Breaking: schema change** ([#75](https://github.com/xtr-dev/payload-automation/issues/75)). Each entry of `workflows.steps` had a hidden `position` field of type `point`, left over from a visual builder that no longer exists. Nothing read it. On Postgres a `point` field is a PostGIS `geometry` column, so versions up to 0.6.1 could not create their schema on a server without the PostGIS extension.
+
+- **Postgres and SQLite with migrations:** run `payload migrate:create` and apply the result. It drops the `position` column from `workflows_steps` and `_workflows_v_version_steps`. Stored values are deleted with the column.
+- **Postgres and SQLite in push mode** (development): Payload drops the two columns on the next start and asks for confirmation because data is removed.
+- **MongoDB:** nothing to do. Values already stored stay in the documents and are ignored.
+
+Payload does not remove the PostGIS extension from a database that already has it. If nothing else in your project uses a `point` field, you can drop it yourself with `DROP EXTENSION postgis`.
+
+### Duplicate or empty step slugs are refused on save
+
+Saving a workflow in which two workflow steps share a slug, or one has an empty slug, fails with a validation error ([#78](https://github.com/xtr-dev/payload-automation/issues/78)). A workflow stored with duplicate slugs by 0.6.1 or older is not touched: it keeps running and can still be saved, until its step slugs are changed, and then they have to be unique. No schema change.
+
+### `redactFields` added
+
+New option, off by default ([#79](https://github.com/xtr-dev/payload-automation/issues/79)). See the 0.8.0 entry above for how it relates to `fieldPolicy`. No schema change.
+
+## 0.6.0
+
+### `discardRunWhen`
+
+New workflow field ([#71](https://github.com/xtr-dev/payload-automation/issues/71)). Schema change: a `discard_run_when` column on the `workflows` table and its versions table `_workflows_v`.
+
+## 0.5.0
+
+- **Breaking:** the `read-document` step returns query results under `output.docs` ([#66](https://github.com/xtr-dev/payload-automation/issues/66)).
+- **Breaking:** step retries, `errorHandling: 'retry'` and the workflow `timeout` are implemented ([#67](https://github.com/xtr-dev/payload-automation/issues/67)). Schema change: `attempts`, `last_error` and `next_retry_at` columns on the step results table of `workflow_runs`.
+- **Breaking:** the unused `triggers` plugin option was removed, and `triggerCustomWorkflow` only starts workflows with a manual trigger ([#65](https://github.com/xtr-dev/payload-automation/issues/65)).
+- Saving a global hook trigger with a hook that globals do not have is refused ([#64](https://github.com/xtr-dev/payload-automation/issues/64)).
+
+## 0.4.0
+
+- **Breaking:** with `errorHandling: 'continue'`, steps whose dependency failed are skipped instead of run ([#61](https://github.com/xtr-dev/payload-automation/issues/61)).
+- **Breaking:** the unused `WorkflowLoggingConfig` type was removed ([#41](https://github.com/xtr-dev/payload-automation/issues/41)).
+- Step results store the step's `slug` ([#63](https://github.com/xtr-dev/payload-automation/issues/63)). Schema change: a `slug` column on the step results table of `workflow_runs`. Runs stored by 0.3.0 or older have no slug on their step results; `findStepResult` and `retryWorkflowRun` with `resumeFromFailedStep` match those on the step name and on position instead.
+- Expressions of hook triggers cannot reach the live `PayloadRequest` through `trigger.req` ([#56](https://github.com/xtr-dev/payload-automation/issues/56)).
+
+## 0.3.0
+
+Scheduled (cron) triggers fire through Payload's job scheduler ([#54](https://github.com/xtr-dev/payload-automation/issues/54)). Schema change: scheduled triggers add `timezone` and `last_fired_at` to `automation-triggers`, and the scheduled task makes Payload add its `payload-jobs-stats` global.
+
+## 0.2.0
+
+**Breaking:** `triggerWorkflowById` resolves with `status: 'failed'` and the failed run's id instead of throwing once a run exists, and refuses disabled workflows ([#53](https://github.com/xtr-dev/payload-automation/issues/53)).
+
+## 0.1.0
+
+- The automation collections can only be used by users who can access the admin panel ([#24](https://github.com/xtr-dev/payload-automation/issues/24)).
+- Webhook triggers are served through an endpoint that requires the trigger's secret ([#15](https://github.com/xtr-dev/payload-automation/issues/15)). Schema change: the `webhook_secret_hash` column on `automation_triggers`.
+- **Breaking:** the runtime trigger and execution types are exported from the main entry ([#35](https://github.com/xtr-dev/payload-automation/issues/35)).
+
+Release notes from before 0.1.0 are in [changelog/HISTORY.md](./changelog/HISTORY.md).
