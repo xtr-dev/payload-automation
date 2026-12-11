@@ -6,7 +6,7 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
-## Unreleased (after 0.8.0)
+## 0.9.0
 
 ### Step types are registered whatever your `jobs` config looks like
 
