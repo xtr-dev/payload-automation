@@ -6,8 +6,8 @@ import { type ExecutionContext, WorkflowExecutor } from '../src/core/workflow-ex
 import type { WorkflowsPluginConfig } from '../src/plugin/config-types.js'
 
 const email = 'editor@example.com'
-// A fresh object per use: safeSerialize replaces an object it has already
-// visited with '[Circular Reference]', which would hide what is being tested.
+// A fresh object per use, so every place of a trigger that holds a user is
+// checked as a value of its own.
 const user = () => ({ id: 7, collection: 'users', email, name: 'Editor' })
 
 /** Builds an executor around a stub Payload that only carries the plugin config. */
@@ -229,5 +229,36 @@ describe('stored workflow run snapshots', () => {
     expect(input.actor).toBeUndefined()
     // The live context the conditions see is untouched.
     expect(context.trigger.req.user.email).toBe(email)
+  })
+
+  it('store an object that appears twice in full both times', () => {
+    // A step's context entry sits under its slug and under its display name.
+    const entry = { state: 'succeeded', output: { id: 5 } }
+    const stored = executorWith({})({ steps: { 'send-email': entry, 'Send email': entry }, trigger: {} }) as {
+      steps: Record<string, unknown>
+    }
+    expect(stored.steps['send-email']).toEqual(entry)
+    expect(stored.steps['Send email']).toEqual(entry)
+  })
+
+  it('still replace an object that contains itself by a placeholder', () => {
+    const doc: Record<string, unknown> = { id: 1 }
+    doc.self = doc
+    doc.list = [doc]
+    expect(executorWith({})({ doc })).toEqual({
+      doc: { id: 1, list: ['[Circular Reference]'], self: '[Circular Reference]' },
+    })
+  })
+
+  it('apply the rules of each place to an object that appears inside and outside the document', () => {
+    const shared = { token: 'session-token-shared', title: 'kept' }
+    const stored = executorWith({})({ doc: { nested: shared }, response: shared }) as {
+      doc: { nested: unknown }
+      response: unknown
+    }
+    // `token` is an ordinary field name inside a document and a session
+    // token outside it.
+    expect(stored.doc.nested).toEqual(shared)
+    expect(stored.response).toEqual({ title: 'kept' })
   })
 })

@@ -1297,7 +1297,12 @@ export class WorkflowExecutor {
    * Safely serialize an object for storage
    */
   private safeSerialize(obj: unknown): unknown {
-    const seen = new WeakSet()
+    // The objects on the path from the root to the value being serialized.
+    // Only an object that contains itself is a cycle. An object that merely
+    // appears twice is serialized twice: a step's context entry is stored
+    // under its slug and under its display name, and both keys have to hold
+    // the entry rather than one of them a placeholder.
+    const ancestors = new WeakSet()
 
     // Keys to completely exclude from serialization
     const excludeKeys = new Set([
@@ -1331,11 +1336,18 @@ export class WorkflowExecutor {
       if (value === null || typeof value !== 'object') {
         return value
       }
-      if (seen.has(value)) {
+      if (ancestors.has(value)) {
         return '[Circular Reference]'
       }
-      seen.add(value)
+      ancestors.add(value)
+      try {
+        return serializeChildren(value, parentKey, inDocument)
+      } finally {
+        ancestors.delete(value)
+      }
+    }
 
+    const serializeChildren = (value: object, parentKey: string | undefined, inDocument: boolean): unknown => {
       if (Array.isArray(value)) {
         return value.map((v) => serialize(v, undefined, inDocument))
       }

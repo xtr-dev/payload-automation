@@ -7,7 +7,7 @@ import { createLocalReq } from 'payload'
 import type { ExecutionContext, PayloadWorkflow } from './workflow-executor.js'
 
 import { getPluginConfig } from '../plugin/get-plugin-config.js'
-import { initializeLogger } from '../plugin/logger.js'
+import { getPluginLogger } from '../plugin/logger.js'
 import { parseSchedule } from '../utils/schedule.js'
 import { transactionEndedMessage } from './transaction-ended.js'
 import { WorkflowExecutor } from './workflow-executor.js'
@@ -193,7 +193,7 @@ export const runScheduledTriggers = async (
   options: RunScheduledTriggersOptions = {}
 ): Promise<ScheduledTriggerResult[]> => {
   const now = options.now ?? new Date()
-  const logger = initializeLogger(payload)
+  const logger = getPluginLogger(payload)
   const req = options.req ?? (await createLocalReq({}, payload))
 
   const { docs } = await payload.find({

@@ -21,7 +21,7 @@ import { allCollectionHooks, allGlobalHooks } from '../triggers/hook-options.js'
 import { describeError } from '../utils/describe-error.js'
 import { WORKFLOW_RUN_TASK_SLUG } from '../core/workflow-executor.js'
 import { createWorkflowRunTask } from '../core/workflow-run-task.js'
-import { getConfigLogger, initializeLogger } from './logger.js'
+import { getConfigLogger, getPluginLogger } from './logger.js'
 import { seedWorkflows } from './seed-workflows.js'
 import { withTriggerCacheInvalidation } from './trigger-cache.js'
 import { createCollectionTriggerHook, createGlobalTriggerHook } from './trigger-hook.js'
@@ -315,7 +315,7 @@ export const workflowsPlugin =
         await incomingOnInit(payload)
       }
 
-      const logger = initializeLogger(payload)
+      const logger = getPluginLogger(payload)
       logger.info('Automation plugin initialized')
 
       // A workflow run writes several documents (the run, a job per step,

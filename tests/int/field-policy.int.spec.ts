@@ -8,6 +8,7 @@ import type { WorkflowsPluginConfig } from '../../src/plugin/config-types.js'
 
 import { applyFieldPolicy, retryWorkflowRun } from '../../src/exports/server.js'
 import { CreateDocumentStepTask, ReadDocumentStepTask } from '../../src/steps/index.js'
+import { getPluginLogger } from '../../src/plugin/logger.js'
 import { buildTestConfig, noopTask } from './build-test-config.js'
 
 const uniqueId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -609,7 +610,7 @@ describe('field policy', () => {
       await init(allowPolicy)
       const { payment } = await createShop()
       await createWorkflow('posts', probeSteps(payment.id))
-      const warn = vi.spyOn(payload.logger, 'warn')
+      const warn = vi.spyOn(getPluginLogger(payload), 'warn')
 
       await firePostsTrigger(false)
       await firePostsTrigger(false)
@@ -630,7 +631,7 @@ describe('field policy', () => {
 
     it('covers trigger and step conditions and the trigger document', async () => {
       await init(allowPolicy)
-      const warn = vi.spyOn(payload.logger, 'warn')
+      const warn = vi.spyOn(getPluginLogger(payload), 'warn')
       await createWorkflow(
         'orders',
         [{ slug: 'capture', type: captureTask.slug, condition: '$exists(trigger.doc.internalNote)', config: { ok: '{{trigger.doc.number}}' } }],
@@ -650,7 +651,7 @@ describe('field policy', () => {
       const steps: StepDefinition[] = [{ slug: 'capture', type: captureTask.slug, config: { token: '{{trigger.doc.accessToken}}' } }]
 
       await init(policy)
-      const warn = vi.spyOn(payload.logger, 'warn')
+      const warn = vi.spyOn(getPluginLogger(payload), 'warn')
       await createWorkflow('orders', steps)
       await createShop()
       expect(capturedInputs[0].token).toBe(ACCESS_TOKEN)

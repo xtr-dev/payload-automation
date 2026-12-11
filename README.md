@@ -383,7 +383,7 @@ Also exported: the six step tasks and their handlers (`httpStepHandler`, `create
 | `debug` | `boolean` | `false` | Log each step's job and its result at info level |
 | `redactFields` | | none | Denylist-only alias of `fieldPolicy`; see [UPGRADING.md](https://github.com/xtr-dev/payload-automation/blob/main/UPGRADING.md#fieldpolicy-replaces-redactfields) |
 
-The plugin's own log lines follow the environment variable `PAYLOAD_AUTOMATION_LOG_LEVEL`: `silent`, `error`, `warn` (default), `info`, `debug` or `trace`.
+The plugin's own log lines follow the environment variable `PAYLOAD_AUTOMATION_LOG_LEVEL`: `silent`, `fatal`, `error`, `warn` (default), `info`, `debug` or `trace`. The level of Payload's own logger does not change them, and any other value counts as `warn`. Lines a step's task handler writes itself, such as those of the HTTP step, follow Payload's logger.
 
 ## Access control and Run As
 

@@ -6,6 +6,26 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
+## Unreleased (after 0.9.0)
+
+### `PAYLOAD_AUTOMATION_LOG_LEVEL` now sets the level of the plugin's log lines
+
+The variable had no effect on what the plugin logged through Payload's logger: every line followed the level of Payload's logger, which is `info` unless you changed it. It now does what the README says, for every way a workflow starts, hooks and webhooks included.
+
+What you notice: without the variable the level is `warn`, so the plugin's `info` lines (`Starting workflow execution`, `Step completed successfully`, `Seeded workflow: …` and the like) are no longer written. Set `PAYLOAD_AUTOMATION_LOG_LEVEL=info` to get them back, or `debug` for more; `debug` and `trace` now work without lowering the level of Payload's logger. A value that is not a log level counts as `warn`, with a warning at startup. Lines that a step's task handler writes itself (the HTTP step's `HTTP request completed`) still follow Payload's logger.
+
+### Seeded workflows are stored as published
+
+A workflow from `seedWorkflows` was stored with `_status: 'draft'`, and since it is read-only nobody could publish it: the admin panel showed it as a draft for ever. The seeder now stores it as published, and on the next startup publishes the seeded workflows that are still drafts (one update each, which adds a version). Nothing changes in when a workflow runs: that is decided by `enabled`, not by this status. No schema change.
+
+### A seed trigger on an unlisted collection or global gets a readable error
+
+A `seedWorkflows` entry with a `collection-hook` or `global-hook` trigger on a slug that is not in `collectionTriggers` / `globalTriggers` was rejected with `The following field is invalid: Collection Slug`. The `Failed to seed workflow` error now names the slug and the option to add it to. As before, that workflow is not seeded and the others are.
+
+### The stored `context` of a run holds each step under its name as well
+
+In `workflow-runs.context.steps`, the entry under a step's name (when that differs from its slug) was the text `[Circular Reference]`. It is now the same entry as under the slug, so the record matches what expressions could read. The same holds for any other object that appears twice in what a run stores (`triggerData`, `context`, `inputs`): each occurrence is stored in full, and the placeholder is only left for an object that contains itself. Runs stored earlier are not changed. Run records grow by the size of the repeated entries.
+
 ## 0.9.0
 
 ### Step types are registered whatever your `jobs` config looks like

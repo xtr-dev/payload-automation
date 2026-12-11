@@ -3,6 +3,7 @@ import type { Endpoint, PayloadRequest } from 'payload'
 import type { ExecutionContext, PayloadWorkflow } from '../core/workflow-executor.js'
 
 import { WorkflowExecutor } from '../core/workflow-executor.js'
+import { getPluginLogger } from './logger.js'
 import { normalizeWebhookPath, webhookSecretMatches } from '../utils/webhook.js'
 
 /**
@@ -38,7 +39,10 @@ interface WebhookWorkflowResult {
 export const webhookEndpoint: Endpoint = {
   handler: async (req: PayloadRequest) => {
     const payload = req.payload
-    const logger = payload.logger
+    // The plugin's own logger rather than `payload.logger`, so that
+    // PAYLOAD_AUTOMATION_LOG_LEVEL also decides which lines of a
+    // webhook-triggered run are written.
+    const logger = getPluginLogger(payload)
 
     try {
       const rawParam = req.routeParams?.webhookPath
@@ -155,10 +159,9 @@ export const webhookEndpoint: Endpoint = {
           trigger: {
             type: 'webhook',
             body,
-            // A distinct copy, not a second reference: the executor's
-            // safeSerialize treats any object it has already seen as
-            // "[Circular Reference]", so sharing one object between body and
-            // doc would store the run's doc as that placeholder string.
+            // A distinct copy, not a second reference, so `trigger.body` and
+            // `trigger.doc` are independent values: nothing that changes one
+            // of them in the live context changes the other.
             doc: structuredClone(body),
             firedTrigger: safeTrigger,
             query,

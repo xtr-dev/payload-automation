@@ -3,7 +3,7 @@ import type { Payload, PayloadRequest } from 'payload'
 import { deferUntilCommitted } from '@xtr-dev/payload-tx'
 
 import { getPluginConfig } from '../plugin/get-plugin-config.js'
-import { initializeLogger } from '../plugin/logger.js'
+import { getPluginLogger } from '../plugin/logger.js'
 import { transactionEndedMessage } from './transaction-ended.js'
 import { type PayloadWorkflow, WorkflowExecutor } from './workflow-executor.js'
 
@@ -129,7 +129,7 @@ export async function triggerCustomWorkflow(
 ): Promise<TriggerResult[]> {
   const { slug = 'manual', data = {}, req, user } = options
 
-  const logger = initializeLogger(payload)
+  const logger = getPluginLogger(payload)
 
   logger.info({
     hasData: Object.keys(data).length > 0,
@@ -334,7 +334,7 @@ export async function triggerWorkflowById(
   data?: Record<string, unknown>,
   req?: PayloadRequest
 ): Promise<TriggerResult> {
-  const logger = initializeLogger(payload)
+  const logger = getPluginLogger(payload)
 
   // Everything that can refuse the call before a run exists. These errors are
   // thrown to the caller, also when the run itself is deferred.
