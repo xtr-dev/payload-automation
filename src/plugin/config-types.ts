@@ -217,6 +217,34 @@ export type WorkflowsPluginConfig<
     }
 
     /**
+     * Limits on workflows that are started by the steps of workflows.
+     *
+     * A step that writes a document fires that collection's hooks, which
+     * start workflows like any other write. Without a limit, a workflow that
+     * changes the collection it listens to starts itself again from its own
+     * step, forever, and two workflows that change each other's collections
+     * keep each other going.
+     *
+     * - `allowSelfTrigger`: let a step start the workflow it belongs to.
+     *   Default `false`: a change made by a step of a workflow never starts
+     *   that same workflow. With `true` such a workflow starts itself, up to
+     *   `maxDepth` times in a row.
+     * - `maxDepth`: how many levels of workflows starting workflows are
+     *   allowed. A run started by a user's change, a webhook, a schedule or
+     *   a call from code is at depth 0; a run started by one of its steps is
+     *   at depth 1, and so on. A workflow that would run deeper than this is
+     *   not started and a warning is logged. Default `5`; `0` removes the
+     *   limit.
+     *
+     * Both rules follow the request a step is given. A custom step that
+     * calls the Local API without passing on its `req` is not seen by them.
+     */
+    loopGuard?: {
+        allowSelfTrigger?: boolean
+        maxDepth?: number
+    }
+
+    /**
      * Firing of `scheduled` (cron) triggers.
      *
      * The plugin registers the `automation-scheduled-triggers` job task with a

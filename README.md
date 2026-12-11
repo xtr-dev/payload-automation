@@ -33,7 +33,7 @@ workflowsPlugin({
 
 ## Contents
 
-[Requirements](#requirements) · [Quick start](#quick-start) · [Concepts](#concepts) · [Security](#security) · [Triggers](#triggers) ([hooks](#collection-and-global-hooks), [webhooks](#webhooks), [schedules](#schedules), [from code](#from-code), [transactions](#transactions)) · [Expressions](#expressions) · [Steps](#steps) ([built-in](#built-in-step-types), [custom](#custom-step-types), [order and failure](#order-and-failure)) · [Runs and statuses](#runs-and-statuses) · [Function reference](#function-reference) · [Plugin options](#plugin-options) · [Access control and Run As](#access-control-and-run-as) · [Limits and known problems](#limits-and-known-problems) · [When a workflow does not run](#when-a-workflow-does-not-run) · [More documentation](#more-documentation)
+[Requirements](#requirements) · [Quick start](#quick-start) · [Concepts](#concepts) · [Security](#security) · [Triggers](#triggers) ([hooks](#collection-and-global-hooks), [webhooks](#webhooks), [loops](#workflows-that-start-workflows), [schedules](#schedules), [from code](#from-code), [transactions](#transactions)) · [Expressions](#expressions) · [Steps](#steps) ([built-in](#built-in-step-types), [custom](#custom-step-types), [order and failure](#order-and-failure)) · [Runs and statuses](#runs-and-statuses) · [Function reference](#function-reference) · [Plugin options](#plugin-options) · [Access control and Run As](#access-control-and-run-as) · [Limits and known problems](#limits-and-known-problems) · [When a workflow does not run](#when-a-workflow-does-not-run) · [More documentation](#more-documentation)
 
 ## Requirements
 
@@ -173,7 +173,7 @@ A workflow acts on your data and stores what it saw. Decide these before product
 - An unknown hook name logs a warning at startup and is ignored. Saving a global hook trigger with a hook that globals do not have is refused.
 - **`afterRead` runs for every document of every read**, also reads by the admin panel and by `read-document` steps. While no trigger document listens, each call is a lookup in a cached list. Once one listens, every document read costs a query for its workflows, and with inline execution the read waits for the run. Prefer listing hooks by name over `true`.
 - A workflow cannot change or abort the operation: the hook returns nothing, and a failing workflow is logged and stored as a `failed` run while the operation succeeds. With inline execution the operation does wait for the workflow, up to its `timeout` (default 5 minutes).
-- **A workflow can trigger itself.** An `afterChange` workflow whose step updates the same collection fires its own trigger again, and nothing stops the loop. Give such a trigger a `condition` that turns false.
+- **A workflow is not started by its own steps.** A step that writes to the collection its workflow listens to fires that hook again, and the plugin leaves the workflow out: you do not need a `condition` to keep an `afterChange` workflow from starting itself. Workflows that start each other are stopped after five levels. See [Workflows that start workflows](#workflows-that-start-workflows).
 - The list of hook trigger documents is cached for `triggerCacheTTL` (60 s). Edits made through the same Payload instance apply at once.
 
 ### Webhooks
@@ -189,6 +189,40 @@ curl -X POST https://your-app.example/api/automation/webhooks/order-paid \
 - Responses: `404` for a path no trigger has, `401` without a valid secret, `200` with one entry per enabled, published workflow (`triggered`, `skipped` when the trigger's condition is false, or `failed` with an `error`). With inline execution the response is sent after all steps have finished.
 - Expressions see the JSON body as `trigger.body` (`trigger.doc` holds the same value) and the query string as `trigger.query`. Request headers are not available.
 - Only a SHA-256 hash of the secret is stored. It is never shown again; enter a new one to rotate it. Use a long random value (`openssl rand -hex 32`). In `seedWorkflows`, the secret is `parameters.webhookSecret` and the path `parameters.webhookPath`.
+
+### Workflows that start workflows
+
+A step that creates, updates, deletes or reads a document fires the hooks of that collection, and those hooks start workflows like any other operation. Two rules keep that from going on forever:
+
+| Rule | What happens | Option |
+|---|---|---|
+| No self-trigger | An operation made by a step never starts the workflow that step belongs to. The other workflows listening to the same hook start as usual | `loopGuard.allowSelfTrigger: true` turns the rule off |
+| Depth limit | A run that no step started is at depth 0, a run started by one of its steps at depth 1, and so on. A workflow that would run at a depth above the limit is not started | `loopGuard.maxDepth`, default `5`; `0` removes the limit |
+
+So with the defaults, a workflow on `orders` whose step updates the order runs once per change that somebody else makes. Workflows A and B that write to each other's collections run six times in total (depths 0 to 5) and then stop.
+
+A workflow that is left out gets no run in `workflow-runs`. The log says why:
+
+```text
+WARN: Workflow "Sync stock" not started: a step of workflow "Update order" would start it at depth 6, beyond loopGuard.maxDepth (5)
+```
+
+For a workflow kept from starting itself, the first time is a warning and later times are logged at debug level.
+
+```typescript
+workflowsPlugin({
+  // A workflow may start itself, at most 10 times in a row.
+  loopGuard: { allowSelfTrigger: true, maxDepth: 10 },
+})
+```
+
+What the rules do not see:
+
+- **A custom step that calls the Local API without `req`.** The plugin recognises a step's operation by the request the step was given. Pass it on (`req.payload.update({ ..., req })`, or spread `getRunAs(req).access`, which contains it), as the built-in steps do. An operation made without it counts as made by nobody: it starts every listening workflow at depth 0, its own workflow included.
+- **An HTTP step that calls your own API or a webhook of this plugin.** That is a new request, and the run it starts is at depth 0.
+- **Scheduled and webhook triggers** start at depth 0, like a change made by a user. The rules apply to what their steps do.
+
+With `execution.mode: 'queue'` the depth is stored on the run's job, so the limit holds when the runs are executed later. A step that calls `triggerWorkflowById` or `triggerCustomWorkflow` with its `req` is held to the same rules: the result is `status: 'skipped'` with `reason: 'loop-self'` or `'loop-depth'`.
 
 ### Schedules
 
@@ -219,7 +253,7 @@ The third argument must be the `type` of one of the workflow's trigger documents
 | `'triggered'` | `execution.mode: 'inline'` | The run has finished without failing: it is `completed` (also when a step failed under `errorHandling: 'continue'`) or was discarded |
 | `'triggered'` | `execution.mode: 'queue'` | A `pending` run and its job are stored. No step has run |
 | `'triggered'` | Inline, called with a `req` inside an open database transaction | The workflow was accepted and starts after the commit. The result has `deferred: true`, an empty `runId` and a `completion` promise |
-| `'skipped'` | Any | Nothing was started or stored; `runId` is an empty string. `reason` says why: `'draft'` when the workflow is not published, `'condition'` when the trigger's `condition` was false for this call or could not be evaluated |
+| `'skipped'` | Any | Nothing was started or stored; `runId` is an empty string. `reason` says why: `'draft'` when the workflow is not published, `'condition'` when the trigger's `condition` was false for this call or could not be evaluated, `'loop-self'` or `'loop-depth'` when the call came from a step and the [loop guard](#workflows-that-start-workflows) refused it |
 | `'failed'` | Any | A run was created and ended as `failed`; `error` and `runId` say which |
 
 Arguments and errors are in the [function reference](#function-reference).
@@ -316,6 +350,8 @@ handler: async ({ req }) => {
 },
 ```
 
+`access` also carries the step's `req`. Pass that request to every Local API call a handler makes, with `...access` or as `req`: it is how the plugin knows that an operation was made by a step, which the [loop guard](#workflows-that-start-workflows) depends on.
+
 ### Order and failure
 
 Workflow steps without `dependencies` run in parallel, whatever their position in the list. `dependencies` lists the slugs of the workflow steps a step waits for; it starts when all of them are done. Slugs must be unique within a workflow and are compared exactly, and a dependency on an unknown slug or a cycle fails the run.
@@ -376,6 +412,8 @@ Also exported: the six step tasks and their handlers (`httpStepHandler`, `create
 | `execution.mode` | `'inline' \| 'queue'` | `'inline'` | Where steps run, see [Concepts](#concepts) |
 | `execution.queue` | `string` | `'default'` | Queue mode: the Payload queue for run jobs |
 | `execution.maxInProcessRetryDelay` | `number` (ms) | `5000` | Queue mode: a longer retry delay pauses the run instead of blocking the runner |
+| `loopGuard.allowSelfTrigger` | `boolean` | `false` | Let a step's operation start the workflow the step belongs to, see [Workflows that start workflows](#workflows-that-start-workflows) |
+| `loopGuard.maxDepth` | `number` | `5` | How many levels deep workflows may start workflows; `0` removes the limit |
 | `scheduledTriggers` | `false \| { tick?, queue? }` | `{ tick: '* * * * *', queue: 'default' }` | How often, and on which queue, due scheduled triggers are looked for. `false` registers no task |
 | `fieldPolicy` | `{ collections?, globals?, hiddenFields?, hideFromExpressions? }` | none | Fields kept out of runs and expressions, see [Security](#security) |
 | `stripUserData` | `boolean` | `false` | Leave user objects out of stored runs and store the run's `triggeredBy` field as `<collection>:<id>` instead of the user's email address |
@@ -405,7 +443,7 @@ The setting applies to the four document step types. `http-request-step`, `send-
 ## Limits and known problems
 
 - **Values under keys named like auth secrets only reach a step from its own configuration.** The keys are `password`, `hash`, `salt`, `apiKey`, `apiKeyIndex`, `resetPasswordToken`, `resetPasswordExpiration` and `_verificationToken`. A value you write under such a key in a step's configuration (`authentication.password` on the HTTP step, `data.password` on `create-document`) reaches the step's handler, also when the value is an expression; the run, the step's job in `payload-jobs` and `steps.<slug>.input` in later steps show `[redacted]` instead. Inside a value that an expression returns (`{{trigger.previousDoc}}`), these keys are removed at any depth before the step gets it. Two exceptions: a task whose `handler` is a module path string, or one added to `jobs.tasks` after this plugin, gets its input without these keys; and a `data` value written as a JSON string is stored as written.
-- **No loop protection**, see [hooks](#collection-and-global-hooks). One hook event starts at most 100 workflows.
+- **The loop guard follows the request.** A custom step that calls the Local API without its `req`, and an HTTP step that calls back into your own application, start workflows that the [loop guard](#workflows-that-start-workflows) cannot connect to the run they came from. One hook event starts at most 100 workflows.
 - **Order of plugins.** A collection named in `collectionTriggers` must exist when the plugin runs, so a collection added by another plugin needs that plugin listed first (Payload's implicit `users` collection does not count: declare it). The same holds for auth collections whose users author workflows.
 - **Step types the plugin cannot wrap.** The plugin wraps the handler of every task that is in `jobs.tasks` when it runs. It cannot wrap a task that a plugin listed later adds to `jobs.tasks`, or one whose `handler` is a module path string. Such a step type returns its output to the workflow only with `jobs.deleteJobOnComplete: false`. It always runs as `system`. Its output is logged on the job before the field policy is applied.
 - **A trigger or step document in use can still be deleted by trusted code.** The refusal described under [Access control](#access-control-and-run-as) applies where access control applies. A Local API call with the default `overrideAccess: true` deletes the document; the workflow then no longer fires (a deleted trigger) or fails when it starts (a deleted step).
@@ -416,7 +454,7 @@ The setting applies to the four document step types. `http-request-step`, `send-
 
 ## When a workflow does not run
 
-Check, in this order: the collection and hook are in `collectionTriggers` / `globalTriggers`; the workflow is published (a draft never runs; the plugin warns at startup about enabled workflows that are drafts) and its `enabled` box is on, and the trigger document is selected on it; the trigger's condition is true (one that fails to evaluate counts as false); the trigger document was not just changed by another server process (the cache lasts `triggerCacheTTL`); for a scheduled trigger, a job runner with scheduling is running, and for queue mode any job runner; the log does not say `Workflow not started: the database transaction … has already ended` (see [Transactions](#transactions)). `PAYLOAD_AUTOMATION_LOG_LEVEL=debug` shows which hooks fire and which triggers match.
+Check, in this order: the collection and hook are in `collectionTriggers` / `globalTriggers`; the workflow is published (a draft never runs; the plugin warns at startup about enabled workflows that are drafts) and its `enabled` box is on, and the trigger document is selected on it; the trigger's condition is true (one that fails to evaluate counts as false); the change was not made by a step of the same workflow, or more than `loopGuard.maxDepth` workflows deep (the log says `Workflow not started: …`, see [Workflows that start workflows](#workflows-that-start-workflows)); the trigger document was not just changed by another server process (the cache lasts `triggerCacheTTL`); for a scheduled trigger, a job runner with scheduling is running, and for queue mode any job runner; the log does not say `Workflow not started: the database transaction … has already ended` (see [Transactions](#transactions)). `PAYLOAD_AUTOMATION_LOG_LEVEL=debug` shows which hooks fire and which triggers match.
 
 ## More documentation
 

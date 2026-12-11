@@ -3,6 +3,7 @@ import type { Payload, PayloadRequest } from 'payload'
 import { deferUntilCommitted } from '@xtr-dev/payload-tx'
 
 import { applyTriggerPolicy, getPolicyPlans } from '../core/field-policy.js'
+import { decideWorkflowStart } from '../core/loop-guard.js'
 import { INTERNAL_READ_CONTEXT_KEY } from '../core/run-as.js'
 import { WorkflowExecutor } from '../core/workflow-executor.js'
 import { NOT_A_DRAFT } from '../core/workflow-status.js'
@@ -234,9 +235,18 @@ export const createTriggerHook = (config: TriggerConfig) => {
           }
         }
 
+        // After the condition, so a workflow that would not have started
+        // anyway is not reported as stopped. Decided here and not when the
+        // run starts: a deferred run starts after the commit, but where the
+        // triggering change came from is a fact of this moment.
+        const loopGuard = decideWorkflowStart(payload, pluginConfig, req, workflow, logger)
+        if (!loopGuard.start) {
+          continue
+        }
+
         const runWorkflow = async (runReq: PayloadRequest): Promise<void> => {
           try {
-            await executor.execute(workflow, context, runReq, firedTrigger)
+            await executor.execute(workflow, context, runReq, firedTrigger, { depth: loopGuard.depth })
             logger.info({
               workflowId: workflow.id,
               workflowName: workflow.name,
