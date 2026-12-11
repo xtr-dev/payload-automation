@@ -1,5 +1,7 @@
 import type { CollectionConfig, Config } from 'payload'
 
+import { warnIfNoTransactions } from '@xtr-dev/payload-tx'
+
 import type { WorkflowsPluginConfig } from './config-types.js'
 
 import { createTriggersCollection } from '../collections/Triggers.js'
@@ -15,6 +17,7 @@ import {
 import { getPolicyPlans, normalizeFieldPolicy } from '../core/field-policy.js'
 import { withStepOutputCapture } from '../core/step-output-capture.js'
 import { allCollectionHooks, allGlobalHooks } from '../triggers/hook-options.js'
+import { describeError } from '../utils/describe-error.js'
 import { WORKFLOW_RUN_TASK_SLUG } from '../core/workflow-executor.js'
 import { createWorkflowRunTask } from '../core/workflow-run-task.js'
 import { getConfigLogger, initializeLogger } from './logger.js'
@@ -306,6 +309,21 @@ export const workflowsPlugin =
 
       const logger = initializeLogger(payload)
       logger.info('Automation plugin initialized')
+
+      // A workflow run writes several documents (the run, a job per step,
+      // whatever its steps change), and on a database without transactions a
+      // failure halfway leaves the earlier ones in place. Payload's adapters
+      // run without transactions silently, so the host is told once at
+      // startup. The check is only advice: when it cannot be made, the
+      // plugin starts as it would have without it.
+      try {
+        await warnIfNoTransactions(payload, { plugin: '@xtr-dev/payload-automation' })
+      } catch (error) {
+        logger.debug(
+          { error: describeError(error) },
+          'Could not check whether the database supports transactions'
+        )
+      }
 
       // Mistakes in the field policy that only show against the finished
       // config: a slug that does not exist, an allowlisted field that

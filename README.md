@@ -108,9 +108,21 @@ A workflow triggered from a hook inside a transaction starts when that transacti
 
 Without a transaction (SQLite by default, a standalone MongoDB, hooks of read operations) the workflow runs inside the hook as before.
 
-The plugin learns about the commit or rollback from the database adapter's `commitTransaction` and `rollbackTransaction`, which Payload calls for every transaction. If your own code ends a transaction another way (through a reference to those methods taken before the plugin loaded, or on the database client directly), the plugin notices within a few seconds that the transaction is gone and runs the waiting workflows, with a warning in the log, because it cannot tell whether the transaction was committed.
+When the request of the hook still carries a transaction that the database has already ended, no workflow is started and a warning is logged (`Workflow not started: the database transaction of the request that fired the trigger has already ended…`). This happens when another operation that shared the transaction failed and rolled it back, or the database aborted it, and the change the hook reports is then not stored. It also happens when an operation is given a copy of a request kept from an earlier operation; pass the live request, or one without a `transactionID`, instead.
+
+The plugin learns about the commit or rollback from the database adapter's `commitTransaction` and `rollbackTransaction`, which Payload calls for every transaction (through [`@xtr-dev/payload-tx`](https://github.com/xtr-dev/payload-tx), which is installed with the plugin). If your own code ends a transaction another way (through a reference to those methods taken before the plugin loaded, or on the database client directly), the plugin notices within a few seconds that the transaction is gone and runs the waiting workflows, with a warning in the log, because it cannot tell whether the transaction was committed.
 
 With `execution.mode: 'queue'` nothing is deferred: the `pending` run and its job are written inside the transaction, so they are stored or rolled back together with the operation, and the steps run later in your job runner.
+
+### Databases without transactions
+
+A workflow run writes several documents: the run, a job per step, and whatever its steps change. On a database without transactions a failure halfway leaves the earlier writes in place, and Payload's adapters run without transactions silently: SQLite unless the adapter has `transactionOptions`, MongoDB unless the server is a replica set and the connection URL names it (`?replicaSet=rs0`). The plugin therefore checks the database when Payload starts and logs one warning when it has no transactions, for example:
+
+```
+Writes spanning several documents are not atomic on this database (SQLite). Reported for: @xtr-dev/payload-automation. Set PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING=true to silence this warning.
+```
+
+The check opens a transaction and rolls it back at once, so it writes nothing. If you run without transactions on purpose, set the environment variable `PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING` to `true` or `1`. The warning comes from `@xtr-dev/payload-tx` and is logged once per Payload instance, also when other plugins that use that library are installed; it then names all of them.
 
 A trigger's `condition` and a workflow step's `condition` are bare JSONata expressions (no `{{ }}`). A trigger whose condition is false skips the workflow; a step whose condition is false is recorded as `skipped`.
 
@@ -332,7 +344,7 @@ Other ways to run the queue:
 
 How firing works:
 
-- On each tick, every trigger whose next occurrence after its `lastFiredAt` has passed fires once. Each occurrence is claimed with an atomic update first, so overlapping ticks and multiple server instances don't fire it twice. Firing is at most once: a crash between the claim and the run skips that occurrence.
+- On each tick, every trigger whose next occurrence after its `lastFiredAt` has passed fires once. Each occurrence is claimed with an atomic update first, so overlapping ticks and multiple server instances don't fire it twice. The claim only succeeds while `lastFiredAt` still has the value the tick read, so a trigger that was saved with a new schedule in the meantime waits for the next tick. Firing is at most once: a crash between the claim and the run skips that occurrence.
 - Occurrences missed during downtime fire once in total, not once each. A new or changed schedule starts counting from the save time, so past occurrences are never backfilled.
 - Occurrences that pass while a workflow is disabled, or whose condition is false, are consumed, not fired later.
 - Every fired occurrence stores a run. A trigger condition is evaluated before any step runs and only sees the schedule's own data, so it cannot skip a tick that turns out to have nothing to do; use the workflow's [`discardRunWhen`](#keeping-idle-runs-out-of-the-history) to keep those runs out of the history.
@@ -486,6 +498,7 @@ if (result.deferred) {
 - The checks that throw (unknown workflow, no trigger of that type, disabled) still throw from the call itself.
 - With `execution.mode: 'queue'` nothing is deferred: the `pending` run and its job are written inside your transaction, and the result is the same as outside a transaction.
 - Without a `req`, or with a `req` that has no transaction, nothing changes: the steps run before the call returns and the result has no `deferred` or `completion`.
+- A `req` that still carries a transaction the database has already ended (a copy of a request kept past its operation, or a transaction that was rolled back underneath it) starts nothing: there is no commit left to wait for, and the changes made with that request may not be stored. `triggerWorkflowById` and `retryWorkflowRun` throw, `triggerCustomWorkflow` and `runScheduledTriggers` return a result with `status: 'failed'` and the reason in `error` for each workflow.
 
 `runScheduledTriggers(payload, { req })` and `retryWorkflowRun(payload, runId, { req })` defer in the same way. `runScheduledTriggers` returns results with `deferred: true` and `completion`, without a `runId`; when the transaction is rolled back the trigger's claim is rolled back too, so the occurrence fires on a later tick. For `retryWorkflowRun` see [Retrying a Run](#retrying-a-run). `WorkflowExecutor.execute` does not defer: call it with a request outside a transaction.
 
@@ -793,6 +806,15 @@ handler: async ({ input, req }) => {
 `getRunAs(req)` takes the `req` the handler was called with. `mode` is the workflow's `runAs`, `user` the loaded user (`null` under `system` and for an anonymous trigger). Under `author` and `trigger-user`, `access` is `overrideAccess: false` with the user and a request that carries it, and `req.user` in the handler is that user too. Under `system`, and for a task that runs outside a workflow, `access` is `{ overrideAccess: true, req, user: req.user }`, which is what a Local API call does by default. `access` already holds the request, so do not pass your own `req` as well: given a `req` that carries a user, the Local API ignores `user: null` and would act as that user for an anonymous run. A task whose `handler` is a module path string is not wrapped by the plugin and always gets `system`.
 
 ## Upgrading
+
+### Transaction handling comes from `@xtr-dev/payload-tx`
+
+The plugin's own code for database transactions was replaced by [`@xtr-dev/payload-tx`](https://github.com/xtr-dev/payload-tx), which is installed with the plugin. No schema change and no change to the plugin's options or functions. What you can notice:
+
+- One warning in the log at startup when the database has no transactions (see [Databases without transactions](#databases-without-transactions)). `PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING=true` turns it off.
+- A hook or a call (`triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun`, `runScheduledTriggers`) whose `req` still carries a transaction that the database has already ended starts no workflow any more: the hook logs a warning, the functions throw or return a failed result (see [Inside a database transaction](#inside-a-database-transaction)). Before, the workflow ran at once, also when the transaction had been rolled back.
+- A workflow that was waiting for a commit is also dropped when Postgres or SQLite could not commit the transaction because a statement in it had failed. Before, it ran although nothing was stored.
+- Claiming a queued run or a scheduled trigger's occurrence now also moves the `updatedAt` of that `workflow-runs` or `automation-triggers` document.
 
 ### Workflows have a "Run as" setting, and new ones run as their author
 

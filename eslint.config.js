@@ -45,7 +45,7 @@ export default [
                 sourceType: 'module',
                 ecmaVersion: 'latest',
                 projectService: {
-                    maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 40,
+                    maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 50,
                     allowDefaultProject: [
                         'scripts/*.ts',
                         '*.js',

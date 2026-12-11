@@ -1,6 +1,7 @@
 import type { Cron } from 'croner'
 import type { Payload, PayloadRequest, TaskConfig, Where } from 'payload'
 
+import { AtomicUpdateUnavailableError, claimUpdate, deferUntilCommitted } from '@xtr-dev/payload-tx'
 import { createLocalReq } from 'payload'
 
 import type { ExecutionContext, PayloadWorkflow } from './workflow-executor.js'
@@ -8,7 +9,7 @@ import type { ExecutionContext, PayloadWorkflow } from './workflow-executor.js'
 import { getPluginConfig } from '../plugin/get-plugin-config.js'
 import { initializeLogger } from '../plugin/logger.js'
 import { parseSchedule } from '../utils/schedule.js'
-import { deferUntilCommitted, getTransactionID } from './after-commit.js'
+import { transactionEndedMessage } from './transaction-ended.js'
 import { WorkflowExecutor } from './workflow-executor.js'
 
 /**
@@ -100,100 +101,52 @@ const latestOccurrence = (cron: Cron, first: Date, now: Date): Date => {
   return latest
 }
 
-type ClaimCondition =
-  /** Matches only while the trigger has never been seen by the scheduler. */
-  | { kind: 'unset' }
-  /** Matches only while the stored lastFiredAt is before the due occurrence. */
-  | { before: Date; kind: 'before' }
-
 /**
  * Atomically sets `lastFiredAt` to `now` on a trigger, but only while it still
- * matches `condition`. Returns `false` when another tick (in this process or
- * another instance) got there first.
+ * holds `previous`, the value the tick read (`null` for a trigger the
+ * scheduler has never seen). Returns `false` when it holds anything else:
+ * another tick (in this process or another instance) got there first, or the
+ * trigger was saved with a new schedule in the meantime, which starts its
+ * occurrences from the save time.
  *
- * The condition compares against the due occurrence rather than the value
- * read earlier: every tick that saw the same `lastFiredAt` computes the same
- * due occurrence, and the first claim moves `lastFiredAt` to a time at or
- * after it, so the others no longer match. Comparing timestamps with `<`
- * also avoids relying on exact equality of stored dates.
+ * Every tick that read the same `lastFiredAt` computes the same due
+ * occurrence, and the first claim moves `lastFiredAt` away from the value
+ * they all compare with, so exactly one of them wins. The comparison is on
+ * the stored moment, not on how the database wrote it down.
  *
- * - MongoDB: the adapter's `updateOne` with a `where` is a single
- *   `findOneAndUpdate`, which matches and writes atomically.
- * - SQL adapters (Postgres, SQLite): one `UPDATE ... WHERE ... RETURNING id`
- *   statement through the adapter's `execute`. Dates are stored as ISO
- *   strings on SQLite (which compare correctly as text) and as timestamptz
- *   on Postgres (which casts the literal).
- * - Any other adapter: a conditional `payload.update`, which is best-effort
- *   under concurrency.
+ * `claimUpdate` does this in one conditional statement on Postgres, SQLite
+ * and MongoDB, inside the request's transaction when it has one. For any
+ * other adapter it has no atomic statement and says so; the claim then falls
+ * back to a conditional `payload.update`, which reads before it writes and
+ * is therefore best-effort under concurrency.
  */
 const claimTrigger = async (
   payload: Payload,
   req: PayloadRequest,
   triggerId: number | string,
-  condition: ClaimCondition,
+  previous: null | string,
   now: Date
 ): Promise<boolean> => {
-  const nowISO = now.toISOString()
-  const where: Where = {
-    and: [
-      { id: { equals: triggerId } },
-      condition.kind === 'unset'
-        ? { lastFiredAt: { equals: null } }
-        : { lastFiredAt: { less_than: condition.before.toISOString() } },
-    ],
-  }
-
-  const db = payload.db as unknown as {
-    drizzle?: unknown
-    execute?: (args: { db?: unknown; drizzle?: unknown; raw: string }) => Promise<unknown>
-    name?: string
-    schemaName?: string
-    sessions?: Record<string, { db?: unknown }>
-    tableNameMap?: Map<string, string>
-  }
-
-  if (db.name === 'mongoose') {
-    const claimed = await payload.db.updateOne({
+  try {
+    return await claimUpdate(payload, {
+      id: triggerId,
       collection: 'automation-triggers',
-      data: { lastFiredAt: now },
+      onlyIf: { lastFiredAt: previous },
       req,
-      where,
+      set: { lastFiredAt: now },
     })
-    return claimed !== null
-  }
-
-  if (db.drizzle && typeof db.execute === 'function' && db.tableNameMap) {
-    // Values are inlined into raw SQL, so only accept ids made of safe
-    // characters; the timestamps come from Date.toISOString and are safe.
-    const idText = String(triggerId)
-    if (!/^[\w-]+$/.test(idText)) {
-      throw new Error(`Unexpected trigger id: ${idText}`)
+  } catch (error) {
+    if (!(error instanceof AtomicUpdateUnavailableError)) {
+      throw error
     }
-    const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
-    const tableName = db.tableNameMap.get('automation_triggers') ?? 'automation_triggers'
-    const table = db.schemaName ? `${quote(db.schemaName)}.${quote(tableName)}` : quote(tableName)
-    const idLiteral = typeof triggerId === 'number' ? idText : `'${idText}'`
-    const conditionSql =
-      condition.kind === 'unset'
-        ? `"last_fired_at" IS NULL`
-        : `"last_fired_at" < '${condition.before.toISOString()}'`
-
-    // Run inside the request's transaction when there is one, so the claim
-    // does not wait on a lock that same transaction holds.
-    const transactionID = await getTransactionID(req)
-    const session = transactionID !== undefined ? db.sessions?.[String(transactionID)]?.db : undefined
-
-    const result = (await db.execute({
-      db: session,
-      drizzle: db.drizzle,
-      raw: `UPDATE ${table} SET "last_fired_at" = '${nowISO}' WHERE "id" = ${idLiteral} AND ${conditionSql} RETURNING "id"`,
-    })) as { rows?: unknown[] } | undefined
-    return (result?.rows?.length ?? 0) > 0
   }
 
+  const where: Where = {
+    and: [{ id: { equals: triggerId } }, { lastFiredAt: { equals: previous } }],
+  }
   const claimed = await payload.update({
     collection: 'automation-triggers',
-    data: { lastFiredAt: nowISO },
+    data: { lastFiredAt: now.toISOString() },
     req,
     where,
   })
@@ -277,7 +230,7 @@ export const runScheduledTriggers = async (
 
     try {
       if (!trigger.lastFiredAt) {
-        await claimTrigger(payload, req, trigger.id, { kind: 'unset' }, now)
+        await claimTrigger(payload, req, trigger.id, null, now)
         continue
       }
 
@@ -286,8 +239,8 @@ export const runScheduledTriggers = async (
         continue
       }
 
-      if (!(await claimTrigger(payload, req, trigger.id, { before: due, kind: 'before' }, now))) {
-        logger.debug({ triggerId: trigger.id }, 'Scheduled trigger was already fired by another tick')
+      if (!(await claimTrigger(payload, req, trigger.id, trigger.lastFiredAt, now))) {
+        logger.debug({ triggerId: trigger.id }, 'Scheduled trigger was already fired by another tick, or changed since this tick read it')
         continue
       }
 
@@ -414,18 +367,34 @@ export const runScheduledTriggers = async (
       // deferUntilCommitted), so the workflow then starts after its commit.
       // A queued run is only recorded here, and is stored or rolled back
       // together with the trigger's claim.
-      const deferred = queued ? undefined : await deferUntilCommitted(payload, req, runWorkflow)
-      results.push(
-        deferred
-          ? {
-              completion: deferred.completion,
-              deferred: true,
-              status: 'triggered',
-              triggerId: trigger.id,
-              workflowId: workflow.id,
-            }
-          : await runWorkflow(req)
-      )
+      if (queued) {
+        results.push(await runWorkflow(req))
+        continue
+      }
+      const deferral = await deferUntilCommitted(payload, req, runWorkflow)
+      if (deferral.status === 'deferred') {
+        results.push({
+          completion: deferral.completion,
+          deferred: true,
+          status: 'triggered',
+          triggerId: trigger.id,
+          workflowId: workflow.id,
+        })
+      } else if (deferral.status === 'no-transaction') {
+        results.push(await runWorkflow(req))
+      } else {
+        // The caller's transaction ended after the trigger was claimed in
+        // it. If it was rolled back, so was the claim, and the occurrence
+        // fires on a later tick; running the workflow now as well would fire
+        // it twice. How it ended can no longer be told, so the workflow is
+        // not started (see transactionEndedMessage).
+        const error = transactionEndedMessage(`Workflow ${String(workflow.id)}`)
+        logger.error(
+          { error, triggerId: trigger.id, workflowId: workflow.id },
+          'Scheduled workflow execution failed'
+        )
+        results.push({ error, status: 'failed', triggerId: trigger.id, workflowId: workflow.id })
+      }
     }
   }
 

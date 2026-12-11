@@ -1,7 +1,4 @@
-import { mongooseAdapter } from '@payloadcms/db-mongodb'
-import { postgresAdapter } from '@payloadcms/db-postgres'
-import { sqliteAdapter } from '@payloadcms/db-sqlite'
-import { createHash } from 'crypto'
+import { testDatabaseAdapter } from '@xtr-dev/payload-tx/testing'
 import { buildConfig } from 'payload'
 import type { Config, DatabaseAdapterObj, Payload, SanitizedConfig, TaskConfig } from 'payload'
 
@@ -15,58 +12,30 @@ export const noopTask: TaskConfig<string> = {
 }
 
 /**
- * The database a test runs on when it does not pass its own `db`.
+ * The database a test runs on when it does not pass its own `db`: the one
+ * `DATABASE_ADAPTER` selects (`sqlite` by default, `postgres` or `mongodb`
+ * on the server of `DATABASE_URI`), set up by `@xtr-dev/payload-tx/testing`.
+ * Every config gets an empty database of its own.
  *
- * SQLite on the test's `dbFile` by default. Setting `TEST_DATABASE` runs the
- * same tests on another adapter, against the server at `TEST_DATABASE_URL`:
+ * `dbFile` is the SQLite file, which tests make unique per Payload instance
+ * and remove afterwards. On Postgres and MongoDB it only serves as the name
+ * that tells one config's database from another's, so two instances built
+ * with the same `dbFile` share their data on every adapter.
  *
- * - `postgres`: `TEST_DATABASE_URL` is a connection string to an existing
- *   database. Every config gets its own Postgres schema, so tests start empty
- *   like they do with a fresh SQLite file.
- * - `mongodb`: `TEST_DATABASE_URL` is a server URL; every config gets its own
- *   database, whatever database the URL names. Transactions are used when the server
- *   is a replica set and the URL says so (`?replicaSet=<name>`; the adapter
- *   turns them off without it), unless `TEST_MONGODB_TRANSACTIONS=false`.
- *
- * The name of the schema or database is derived from `dbFile`, which tests
- * already make unique per Payload instance. Unlike SQLite and MongoDB,
- * Postgres wraps every Local API write in a transaction by default, which is
- * the behaviour the trigger hooks have to cope with.
+ * With `transactions: true` SQLite uses transactions too, which it does not
+ * by default. Postgres and a MongoDB replica set always do, and that is the
+ * behaviour the trigger hooks have to cope with.
  */
-/** `url` with its database name replaced by `name`; options in the query string are kept. */
-const withDatabaseName = (url: string, name: string): string => {
-  const target = new URL(url)
-  target.pathname = `/${name}`
-  return target.toString()
-}
-
-const testDatabase = (dbFile: string): DatabaseAdapterObj => {
-  const kind = process.env.TEST_DATABASE
-  const url = process.env.TEST_DATABASE_URL
-  if (!kind || kind === 'sqlite') {
-    return sqliteAdapter({
-      client: {
-        url: `file:${dbFile}`,
-      },
-    })
-  }
-  if (!url) {
-    throw new Error(`TEST_DATABASE=${kind} needs TEST_DATABASE_URL`)
-  }
-  // Short and made of safe characters, so it is valid as a Postgres schema
-  // name (63 bytes at most) and as a MongoDB database name.
-  const name = `t_${createHash('sha1').update(dbFile).digest('hex').slice(0, 24)}`
-  if (kind === 'postgres') {
-    return postgresAdapter({ pool: { connectionString: url }, schemaName: name })
-  }
-  if (kind === 'mongodb') {
-    return mongooseAdapter({
-      ...(process.env.TEST_MONGODB_TRANSACTIONS === 'false' ? { transactionOptions: false as const } : {}),
-      url: withDatabaseName(url, name),
-    })
-  }
-  throw new Error(`Unknown TEST_DATABASE "${kind}"; use sqlite, postgres or mongodb`)
-}
+const testDatabase = (dbFile: string, options: { transactions?: boolean } = {}): DatabaseAdapterObj =>
+  testDatabaseAdapter({
+    // The collections and indexes are waited for in `waitForDatabaseSchema`
+    // below, once Payload has connected, so the adapter does not have to
+    // build the indexes a second time while it connects.
+    mongodb: { ensureIndexes: false },
+    name: dbFile,
+    sqlite: { client: { url: `file:${dbFile}` } },
+    transactions: options.transactions,
+  })
 
 /**
  * Waits until a freshly initialised MongoDB database has all its collections
@@ -102,6 +71,12 @@ export const buildTestConfig = (options: {
   /** Extra plugin options, merged over the defaults below. */
   pluginOptions?: Partial<WorkflowsPluginConfig>
   seedWorkflows?: SeedWorkflow[]
+  /**
+   * `true` for tests that need a request inside a database transaction on
+   * every adapter: it turns transactions on for SQLite, which has none by
+   * default. Ignored when `db` is given.
+   */
+  transactions?: boolean
 }): Promise<SanitizedConfig> =>
   buildConfig({
     // Payload otherwise spawns a detached `payload generate:types` process on
@@ -126,7 +101,7 @@ export const buildTestConfig = (options: {
         fields: [],
       },
     ],
-    db: options.db ?? testDatabase(options.dbFile),
+    db: options.db ?? testDatabase(options.dbFile, { transactions: options.transactions }),
     plugins: [
       ...(options.prePlugins ?? []),
       workflowsPlugin({

@@ -1,10 +1,10 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { testUsesTransactions } from '@xtr-dev/payload-tx/testing'
 import { createLocalReq, getPayload, type Payload, type TaskConfig } from 'payload'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { withoutTransaction } from '../../src/core/after-commit.js'
 import { triggerWorkflowById } from '../../src/core/trigger-custom-workflow.js'
 import { buildTestConfig, noopTask } from './build-test-config.js'
 
@@ -169,9 +169,9 @@ describe('requests of runs and steps', () => {
       // No two steps wrote in the same transaction. Without transactions
       // (SQLite, a standalone MongoDB) there is nothing to share.
       expect(new Set(transactions).size).toBe(transactions.length)
-      if (process.env.TEST_REQUIRE_TRANSACTIONS === 'true') {
-        // Set where the database is meant to have transactions, so that a
-        // server set up without them does not pass this test unnoticed.
+      if (testUsesTransactions()) {
+        // Postgres and MongoDB are meant to have transactions; a server set
+        // up without them must not pass this test unnoticed.
         expect(transactions).toHaveLength(PARALLEL_STEPS)
       }
     }
@@ -270,27 +270,5 @@ describe('requests of runs and steps', () => {
     const { docs } = await instance.find({ collection: 'workflow-runs', depth: 0, limit: 100 })
     expect((docs as unknown as StoredRun[]).map((run) => run.status)).toEqual(results.map(() => 'completed'))
     expect((await instance.count({ collection: 'notes' })).totalDocs).toBe(CONCURRENT_RUNS)
-  })
-
-  // Payload's data loader writes the transaction of the read it populates
-  // for onto the request the loader was created for. A view that shared the
-  // original request's loader would hand its transaction to that request.
-  it('a request view without the transaction populates relationships with a data loader of its own', async () => {
-    const instance = await init()
-    const post = await instance.create({ collection: 'posts', data: {} })
-    await instance.create({ collection: 'notes', data: { label: 'with post', post: post.id } })
-
-    const req = await createLocalReq({}, instance)
-    const view = withoutTransaction(req)
-    expect(view.payloadDataLoader).toBeDefined()
-    expect(view.payloadDataLoader).not.toBe(req.payloadDataLoader)
-
-    // Not an open transaction, so the read itself runs outside one; the
-    // loader still records which transaction it was asked to read in.
-    view.transactionID = 'transaction-of-the-view'
-    const { docs } = await instance.find({ collection: 'notes', depth: 1, req: view })
-
-    expect((docs[0] as unknown as { post?: { id?: unknown } }).post?.id).toEqual(post.id)
-    expect(req.transactionID).toBeUndefined()
   })
 })

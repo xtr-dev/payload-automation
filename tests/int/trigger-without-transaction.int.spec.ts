@@ -1,12 +1,11 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { type Config, createLocalReq, getPayload, type Payload, type PayloadRequest } from 'payload'
+import { type Config, createLocalReq, getPayload, type Payload } from 'payload'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { WorkflowsPluginConfig } from '../../src/plugin/config-types.js'
 
-import { getTransactionID } from '../../src/core/after-commit.js'
 import { buildTestConfig, noopTask } from './build-test-config.js'
 
 const uniqueId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -106,37 +105,5 @@ describe('workflows triggered from a hook of a request that populated a relation
     await payload.update({ collection: 'articles', id: article.id, data: {}, depth: 1, req })
 
     expect((await findRuns()).map((run) => run.status)).toEqual(['completed', 'completed', 'completed'])
-  })
-})
-
-describe('getTransactionID', () => {
-  let dbFile: string
-  let payload: Payload
-
-  afterEach(async () => {
-    await payload.destroy()
-    removeDbFile(dbFile)
-  })
-
-  const reqWith = async (transactionID: unknown): Promise<PayloadRequest> => {
-    const req = await createLocalReq({}, payload)
-    req.transactionID = transactionID as PayloadRequest['transactionID']
-    return req
-  }
-
-  it('reports no transaction for anything that is not an open transaction of the adapter', async () => {
-    dbFile = path.join(os.tmpdir(), `payload-automation-transaction-id-${uniqueId()}.db`)
-    payload = await getPayload({ config: buildTestConfig({ dbFile }), key: uniqueId() })
-
-    expect(await getTransactionID(await reqWith(undefined))).toBeUndefined()
-    expect(await getTransactionID(await reqWith(null))).toBeUndefined()
-    // What an adapter without transactions leaves on the request.
-    expect(await getTransactionID(await reqWith(Promise.resolve(null)))).toBeUndefined()
-    // What Payload's dataloader turns that promise into.
-    expect(await getTransactionID(await reqWith({}))).toBeUndefined()
-    expect(await getTransactionID(await reqWith(Promise.resolve({})))).toBeUndefined()
-    // An id the adapter has no open transaction for, e.g. one that has ended.
-    expect(await getTransactionID(await reqWith('1b0c0e1e-0000-4000-8000-000000000000'))).toBeUndefined()
-    expect(await getTransactionID(await reqWith(Promise.resolve('1b0c0e1e-0000-4000-8000-000000000000')))).toBeUndefined()
   })
 })

@@ -1,7 +1,7 @@
-import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { expectTransactions } from '@xtr-dev/payload-tx/testing'
 import { type Config, createLocalReq, getPayload, type Payload, type PayloadRequest, type TaskConfig } from 'payload'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -79,23 +79,9 @@ const triggeringPostHook: NonNullable<Config['plugins']>[number] = (config) => (
   ),
 })
 
-// These tests need a request inside a database transaction. Postgres and a
-// MongoDB replica set support `beginTransaction` as they are, so with
-// TEST_DATABASE set the configured server is used. SQLite only uses
-// transactions when the adapter gets `transactionOptions`, so the default run
-// switches them on.
-const transactionalDb = (dbFile: string) =>
-  process.env.TEST_DATABASE && process.env.TEST_DATABASE !== 'sqlite'
-    ? undefined
-    : sqliteAdapter({ client: { url: `file:${dbFile}` }, transactionOptions: {} })
-
-// A MongoDB server without a replica set has no transactions, so a request
-// can never be inside one.
-const hasTransactions = !(process.env.TEST_DATABASE === 'mongodb' && process.env.TEST_MONGODB_TRANSACTIONS === 'false')
-
 type StoredRun = { error?: null | string; id: number | string; status: string; stepResults?: Array<{ status: string }> }
 
-describe.runIf(hasTransactions)('workflows started from code inside a database transaction', () => {
+describe('workflows started from code inside a database transaction', () => {
   let dbFile: string
   let payload: Payload
 
@@ -103,9 +89,11 @@ describe.runIf(hasTransactions)('workflows started from code inside a database t
     dbFile = path.join(os.tmpdir(), `payload-automation-programmatic-tx-${uniqueId()}.db`)
     payload = await getPayload({
       config: buildTestConfig({
-        db: transactionalDb(dbFile),
         dbFile,
         extraPlugins: [triggeringPostHook],
+        // The calls under test need a request inside a database transaction,
+        // also on SQLite.
+        transactions: true,
         // No collection triggers: the only workflow starts are the calls under test.
         pluginOptions: { collectionTriggers: {}, steps: [lookupTask, noopTask], ...pluginOptions },
       }),
@@ -153,6 +141,24 @@ describe.runIf(hasTransactions)('workflows started from code inside a database t
   afterEach(async () => {
     await payload.destroy()
     removeDbFile(dbFile)
+  })
+
+  /**
+   * A request that still carries its transaction after that transaction was
+   * rolled back, as a copy of a request does when it is kept past the
+   * operation it belonged to. The post created in the transaction is gone.
+   */
+  const endedTransaction = async () => {
+    const { postId, req, transactionID } = await beginWithPost()
+    await payload.db.rollbackTransaction(transactionID)
+    expect(req.transactionID).toBe(transactionID)
+    return { postId, req }
+  }
+
+  // Without transactions every test below would pass without testing anything.
+  it('runs on a database with transactions', async () => {
+    await init()
+    await expectTransactions(payload, { transactions: true })
   })
 
   describe('triggerWorkflowById', () => {
@@ -286,6 +292,18 @@ describe.runIf(hasTransactions)('workflows started from code inside a database t
       expect((await findRuns()).map((run) => run.status)).toEqual(['completed'])
     })
 
+    it('refuses a request whose transaction has already ended, and starts nothing', async () => {
+      await init()
+      const { postId, req } = await endedTransaction()
+
+      await expect(triggerWorkflowById(payload, workflowId, 'manual', { postId }, req)).rejects.toThrow(
+        /carries a database transaction that has already ended/,
+      )
+
+      expect(postVisibleToStep).toEqual([])
+      expect(await findRuns()).toHaveLength(0)
+    })
+
     it('in queue mode, records the pending run inside the transaction instead of deferring', async () => {
       await init({ execution: { mode: 'queue' } })
 
@@ -357,6 +375,25 @@ describe.runIf(hasTransactions)('workflows started from code inside a database t
       expect(postVisibleToStep).toEqual([])
       expect(await findRuns()).toHaveLength(0)
     })
+
+    it('reports a failed result for a request whose transaction has already ended, and starts nothing', async () => {
+      await init()
+      const { postId, req } = await endedTransaction()
+
+      const results = await triggerCustomWorkflow(payload, { data: { postId }, req })
+
+      expect(results).toEqual([
+        {
+          error: expect.stringMatching(/carries a database transaction that has already ended/),
+          runId: 'failed',
+          status: 'failed',
+          workflowId,
+          workflowName: 'look up a post',
+        },
+      ])
+      expect(postVisibleToStep).toEqual([])
+      expect(await findRuns()).toHaveLength(0)
+    })
   })
 
   describe('retryWorkflowRun', () => {
@@ -403,6 +440,19 @@ describe.runIf(hasTransactions)('workflows started from code inside a database t
       await payload.db.rollbackTransaction(transactionID)
 
       expect(await placeholder.completion).toBeNull()
+      expect(postVisibleToStep).toEqual([])
+      expect(await findRuns()).toHaveLength(1)
+    })
+
+    it('refuses a request whose transaction has already ended, and starts nothing', async () => {
+      await init()
+      const originalRunId = await finishedRun()
+      const { req } = await endedTransaction()
+
+      await expect(retryWorkflowRun(payload, originalRunId, { req })).rejects.toThrow(
+        /carries a database transaction that has already ended/,
+      )
+
       expect(postVisibleToStep).toEqual([])
       expect(await findRuns()).toHaveLength(1)
     })
@@ -494,6 +544,45 @@ describe.runIf(hasTransactions)('workflows started from code inside a database t
       expect(await results[0].completion).toBeNull()
       expect(await findRuns()).toHaveLength(0)
       // The claim was part of the transaction, so a later tick fires the occurrence.
+      expect(await lastFiredAtOf(scheduled.triggerId)).toBe(due)
+      const later = await runScheduledTriggers(payload, { now })
+      expect(later).toMatchObject([{ status: 'triggered' }])
+      expect((await findRuns()).map((run) => run.status)).toEqual(['completed'])
+    })
+
+    it('starts no workflow when the transaction ends between the claim and the start', async () => {
+      await init()
+      const scheduled = await createDueWorkflow()
+      const { req, transactionID } = await beginWithPost()
+
+      // Roll the transaction back right after the tick has claimed the
+      // trigger in it, as a failed operation sharing the transaction would.
+      const find = payload.find.bind(payload)
+      payload.find = (async (args: Parameters<Payload['find']>[0]) => {
+        if (args.collection === 'workflows') {
+          await payload.db.rollbackTransaction(transactionID)
+        }
+        return find(args)
+      }) as Payload['find']
+
+      let results
+      try {
+        results = await runScheduledTriggers(payload, { now, req })
+      } finally {
+        payload.find = find
+      }
+
+      expect(results).toEqual([
+        {
+          error: expect.stringMatching(/carries a database transaction that has already ended/),
+          status: 'failed',
+          triggerId: scheduled.triggerId,
+          workflowId: scheduled.workflowId,
+        },
+      ])
+      expect(await findRuns()).toHaveLength(0)
+      // The claim was rolled back with the transaction, so the occurrence
+      // fires on a later tick, once.
       expect(await lastFiredAtOf(scheduled.triggerId)).toBe(due)
       const later = await runScheduledTriggers(payload, { now })
       expect(later).toMatchObject([{ status: 'triggered' }])

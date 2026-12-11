@@ -139,6 +139,71 @@ const schedulingContract = (getPayloadInstance: () => Payload) => {
     expect(await runsOf(payload, workflowId)).toHaveLength(1)
   })
 
+  it('lets exactly one of many concurrent ticks claim an occurrence', async () => {
+    const payload = getPayloadInstance()
+    const { triggerId, workflowId } = await createScheduledWorkflow(payload, {
+      lastFiredAt: '2026-03-06T10:00:00.000Z',
+    })
+    const now = at('2026-03-06T11:00:01.000Z')
+
+    const ticks = await Promise.all(Array.from({ length: 12 }, () => runScheduledTriggers(payload, { now })))
+
+    // One tick won the claim and started the workflow; the others found the
+    // trigger already claimed and report nothing for it.
+    const started = ticks.flat().filter((result) => String(result.triggerId) === String(triggerId))
+    expect(started.map((result) => result.status)).toEqual(['triggered'])
+    expect(await runsOf(payload, workflowId)).toHaveLength(1)
+    expect(new Date((await lastFiredAtOf(payload, triggerId))!).toISOString()).toBe(now.toISOString())
+  })
+
+  it('lets exactly one of many concurrent ticks record a trigger it has never seen', async () => {
+    const payload = getPayloadInstance()
+    const { triggerId, workflowId } = await createScheduledWorkflow(payload, { lastFiredAt: null })
+    const times = Array.from({ length: 12 }, (_, index) => at(`2026-03-07T11:00:${String(index).padStart(2, '0')}.000Z`))
+
+    await Promise.all(times.map((now) => runScheduledTriggers(payload, { now })))
+
+    // The first claim stays: a later one would move the baseline forward and
+    // could skip an occurrence that fell between the two.
+    const recorded = new Date((await lastFiredAtOf(payload, triggerId))!).toISOString()
+    expect(times.map((time) => time.toISOString())).toContain(recorded)
+    expect(await runsOf(payload, workflowId)).toHaveLength(0)
+    await runScheduledTriggers(payload, { now: at('2026-03-07T11:30:00.000Z') })
+    expect(new Date((await lastFiredAtOf(payload, triggerId))!).toISOString()).toBe(recorded)
+  })
+
+  it('does not fire a trigger whose lastFiredAt changed after the tick read it', async () => {
+    const payload = getPayloadInstance()
+    const { triggerId, workflowId } = await createScheduledWorkflow(payload, {
+      lastFiredAt: '2026-03-08T10:00:00.000Z',
+    })
+    const now = at('2026-03-08T11:00:01.000Z')
+    const changedTo = '2026-03-08T10:30:00.000Z'
+
+    // Change the trigger between the tick's read and its claim, as a tick on
+    // another instance or a save of the trigger would.
+    const find = payload.find.bind(payload)
+    payload.find = (async (args: Parameters<Payload['find']>[0]) => {
+      const found = await find(args)
+      if (args.collection === 'automation-triggers') {
+        await payload.update({ collection: 'automation-triggers', id: triggerId, data: { lastFiredAt: changedTo } })
+      }
+      return found
+    }) as Payload['find']
+    try {
+      await runScheduledTriggers(payload, { now })
+    } finally {
+      payload.find = find
+    }
+
+    expect(await runsOf(payload, workflowId)).toHaveLength(0)
+    expect(new Date((await lastFiredAtOf(payload, triggerId))!).toISOString()).toBe(changedTo)
+
+    // The next tick works from the new value and fires the occurrence once.
+    await runScheduledTriggers(payload, { now })
+    expect(await runsOf(payload, workflowId)).toHaveLength(1)
+  })
+
   it('fires occurrences missed during downtime once, reporting the latest', async () => {
     const payload = getPayloadInstance()
     const { workflowId } = await createScheduledWorkflow(payload, {

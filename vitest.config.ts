@@ -19,12 +19,17 @@ export default defineConfig({
     ],
     hookTimeout: 60000,
     testTimeout: 60000,
-    // @payloadcms/drizzle caches the last-pushed schema at module scope and
-    // skips repushing it when unchanged. Every integration test here spins up
-    // a fresh empty sqlite file against the same collection schema, so force
-    // the push every time.
+    globalSetup: ['./tests/globalSetup.ts'],
     env: {
+      // @payloadcms/drizzle caches the last-pushed schema at module scope and
+      // skips repushing it when unchanged. Every integration test here spins
+      // up a fresh empty database against the same collection schema, so
+      // force the push every time.
       PAYLOAD_FORCE_DRIZZLE_PUSH: 'true',
+      // The default test database (SQLite) has no transactions, and the
+      // plugin says so every time a Payload instance starts. The test of
+      // that warning turns it back on.
+      PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING: 'true',
     },
   },
 })
