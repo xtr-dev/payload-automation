@@ -406,7 +406,7 @@ describe('workflows started from code inside a database transaction', () => {
       expect(results).toEqual([
         {
           error: expect.stringMatching(/carries a database transaction that has already ended/),
-          runId: 'failed',
+          runId: '',
           status: 'failed',
           workflowId,
           workflowName: 'look up a post',
