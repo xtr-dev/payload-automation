@@ -64,6 +64,17 @@ A published workflow with a newer draft (*Save draft* on a published workflow) k
 
 `TriggerResult` has a new optional field `reason` (`'draft'` or `'condition'`) on skipped results. No schema change.
 
+### Runs can be cancelled
+
+Not breaking, and no schema change: `cancelled` was already an option of a run's `status`.
+
+The new `cancelWorkflowRun(payload, runId)` sets a pending or running run to `cancelled` (see [Cancelling a run](./docs/runs.md#cancelling-a-run)). Nothing changes until you call it. Once you do, code of yours that reads runs can meet two things it could not meet before:
+
+- a run with `status: 'cancelled'`. Code that treats every run that is not `completed` as `failed`, or that waits until a run is `completed` or `failed`, needs a third case;
+- on such a run, steps with `status: 'skipped'` and `output.reason: 'Workflow run cancelled'`.
+
+`retryWorkflowRun` accepts a cancelled run.
+
 ### A step input expression that fails now fails the step
 
 **Breaking.** A step input wrapped in `{{ }}` whose expression did not parse, failed while it ran, or took longer than 5 seconds used to be handed to the step as its own text, braces included: the step ran with it (an email sent to the address `{{trigger.doc.email}}`) and the run was stored as `completed`. The step now fails before its task runs, with the error `The expression in input "<path>" could not be evaluated: <reason>`. Its retry policy does not apply; the workflow's `errorHandling` does, so under `stop` (the default) and `retry` the run ends as `failed`.

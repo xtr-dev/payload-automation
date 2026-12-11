@@ -8,8 +8,8 @@ A *run* is one execution of a workflow, stored as a document in the `workflow-ru
 |---|---|
 | `workflow` | The workflow that ran. |
 | `firedTrigger` | The trigger document that started it (empty when that document has been deleted). |
-| `status` | `pending`, `running`, `completed` or `failed` (see the [README](../README.md#runs-and-statuses)). |
-| `startedAt`, `completedAt`, `duration` | Timing; `duration` is in milliseconds. |
+| `status` | `pending`, `running`, `completed`, `failed` or `cancelled` (see the [README](../README.md#runs-and-statuses)). |
+| `startedAt`, `completedAt`, `duration` | Timing; `duration` is in milliseconds. On a cancelled run `completedAt` is the moment it was cancelled. |
 | `triggerData`, `inputs` | What the trigger handed the workflow: the hook arguments, the webhook body, the data passed from code. Both fields hold the same value. |
 | `stepResults` | One entry per workflow step: `step` (the step document), `slug`, `stepName`, `stepIndex`, `status`, `startedAt`, `completedAt`, `duration`, `input` (after expressions were evaluated, with `[redacted]` in place of [credentials](./http-request-step.md#credentials-in-stored-runs)), `output`, `error`, `attempts`, `retryCount`, `lastError`, `nextRetryAt`. |
 | `context` | The values expressions saw: `trigger`, and per step `steps.<slug>` with `state`, `input`, `output`, `error`. A step whose step name differs from its slug is stored a second time under that name, as expressions can read it. |
@@ -70,6 +70,48 @@ const releaseUnpaidOrders: SeedWorkflow = {
 - `triggerWorkflowById`, `triggerCustomWorkflow` and `runScheduledTriggers` report a discarded run with `discarded: true`; its `runId` no longer refers to a stored run. In queue mode the run is discarded later, by the job that runs its steps, so the result of the call does not have the flag.
 - `retryWorkflowRun` always keeps the run it returns.
 
+## Cancelling a run
+
+`cancelWorkflowRun` stops a run that has not finished. It sets the run's status to `cancelled` and returns as soon as that is stored; it does not wait for steps that are executing.
+
+```typescript
+import { cancelWorkflowRun } from '@xtr-dev/payload-automation/server'
+
+const result = await cancelWorkflowRun(payload, runId)
+
+if (result.status === 'cancelled') {
+  console.log(`Run ${result.runId} was ${result.previousStatus} and is now cancelled`)
+}
+```
+
+What happens to the run depends on the status it had:
+
+| The run was | After the call |
+|---|---|
+| `pending`, waiting in the queue | It never starts. The job that would have run it finds the run cancelled and does nothing. |
+| `pending`, paused until a step's retry is due | The retry does not happen. |
+| `running` | The steps that are executing finish, and their results are stored on the run. A failed attempt is not retried and no later step starts. The steps that never started are stored as `skipped`, with `output.reason` set to `Workflow run cancelled`. |
+
+A step cannot be interrupted, because Payload gives a task handler no cancellation signal. A step that was executing when you cancelled therefore still has its effect: the email is sent, the document is written. Whatever that step returns, and whether it succeeds or fails, the run stays `cancelled`.
+
+The call does not throw because of the state the run is in. `status` on the result tells what it found:
+
+| `status` | Meaning |
+|---|---|
+| `cancelled` | The run was `pending` or `running` (see `previousStatus`) and is now cancelled. |
+| `already-cancelled` | The run was cancelled earlier. Nothing changed. |
+| `finished` | The run had already completed or failed. Nothing changed. |
+| `not-found` | There is no run with that id. |
+
+Other things to know:
+
+- The function applies no access control. Check in your own endpoint or script that the caller may change the run before you call it.
+- `completedAt` is set to the moment of the cancel. Who cancelled is not stored in a field. For a run cancelled while it was `pending`, the run's `logs` get an entry that names the user of `options.req`, when you pass one.
+- `discardRunWhen` does not delete a cancelled run.
+- With `options.req` inside an open database transaction the status is written in that transaction. A rollback leaves the run as it was. Unlike the functions that start a run, the call returns its normal result and nothing is deferred.
+- With several server processes, a run executing in another process notices the cancel when it next writes to the run, which is after the batch of steps it is executing. On a database without transactions (SQLite without `transactionOptions`, a MongoDB server that is not a replica set) a cancel issued by another process in the very moment of that write can be overwritten. A cancel issued in the process that executes the run is always kept.
+- There is no cancel button in the admin panel; call the function from your own endpoint or script.
+
 ## Retrying a run
 
 `retryWorkflowRun` runs the workflow again from a run's stored `triggerData` and returns the new `workflow-runs` document. The original run is not changed. `payload` is your Payload instance and `failedRunId` the id of a finished run:
@@ -85,7 +127,7 @@ const resumed = await retryWorkflowRun(payload, failedRunId, { resumeFromFailedS
 ```
 
 - A step that fails again does not make the call throw; check `status` on the returned run.
-- The call throws when the original run does not exist, is still `pending` or `running`, has no workflow, or its workflow no longer exists.
+- The call throws when the original run does not exist, is still `pending` or `running`, has no workflow, or its workflow no longer exists. A `cancelled` run can be retried like a failed one.
 - The retry uses the workflow's current definition, does not evaluate the trigger's condition again, and runs even when the workflow is disabled. It throws when the workflow is a draft: what is stored for an unpublished workflow is not meant to run. Publish the workflow, then retry.
 - It always runs inline, also with `execution: { mode: 'queue' }`, so the returned run is finished.
 - With `resumeFromFailedStep`, a succeeded step is only reused when it is at the same position, references the same step document and has the same slug as in the original run. Entries without a stored slug skip the slug check.

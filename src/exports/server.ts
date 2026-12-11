@@ -1,6 +1,8 @@
 // Server-side only exports - should never be bundled for client
 // These contain Node.js dependencies and should only be used server-side
 
+export { cancelWorkflowRun } from '../core/cancel-workflow-run.js'
+export type { CancelWorkflowRunOptions, CancelWorkflowRunResult } from '../core/cancel-workflow-run.js'
 export { retryWorkflowRun } from '../core/retry-workflow-run.js'
 export { applyFieldPolicy } from '../core/field-policy.js'
 export { getRunAs } from '../core/run-as.js'
