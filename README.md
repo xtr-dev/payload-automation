@@ -7,7 +7,7 @@
   <a href="https://www.npmjs.com/package/@xtr-dev/payload-automation"><img src="https://img.shields.io/npm/v/@xtr-dev/payload-automation" alt="npm version"></a>
   <a href="https://github.com/xtr-dev/payload-automation/actions/workflows/ci.yml"><img src="https://github.com/xtr-dev/payload-automation/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://payloadcms.com"><img src="https://img.shields.io/npm/dependency-version/@xtr-dev/payload-automation/peer/payload" alt="Payload peer dependency range"></a>
-  <a href="https://github.com/xtr-dev/payload-automation#license"><img src="https://img.shields.io/npm/l/@xtr-dev/payload-automation" alt="License"></a>
+  <a href="https://github.com/xtr-dev/payload-automation/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/@xtr-dev/payload-automation" alt="License"></a>
   <a href="https://xtr-dev.github.io/payload-plugins/automation/"><img src="https://img.shields.io/badge/docs-xtr--dev.github.io-informational" alt="Documentation"></a>
 </p>
 
