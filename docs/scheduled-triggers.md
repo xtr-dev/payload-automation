@@ -20,9 +20,6 @@ export default buildConfig({
   jobs: {
     // The queue must match scheduledTriggers.queue ('default' unless set).
     autoRun: [{ cron: '* * * * *', queue: 'default' }],
-    // Required whenever you set `jobs` yourself: without a `tasks` array the
-    // plugin's step types are not registered (see "Limits" in the README).
-    tasks: [],
   },
 })
 ```

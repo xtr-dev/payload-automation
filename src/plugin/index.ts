@@ -196,14 +196,18 @@ export const workflowsPlugin =
       }
     }
 
-    // Register step tasks
-    if (!config.jobs) {
-      config.jobs = { tasks: [] }
-    }
+    // Register step tasks. The host's `jobs` config can have any shape: absent,
+    // or with other settings (`autoRun`, `deleteJobOnComplete`, …) and no
+    // `tasks` array at all, which Payload allows. The step types have to be
+    // registered in every one of them, because a step whose task Payload does
+    // not know cannot be queued. The config and the array are copied, so the
+    // host's other settings are kept and its own objects are not changed.
+    const jobs = { ...config.jobs, tasks: [...(config.jobs?.tasks ?? [])] }
+    config.jobs = jobs
 
     for (const step of pluginOptions.steps ?? []) {
-      if (!config.jobs?.tasks?.find(task => task.slug === step.slug)) {
-        config.jobs?.tasks?.push(step)
+      if (!jobs.tasks.find(task => task.slug === step.slug)) {
+        jobs.tasks.push(step)
       }
     }
 

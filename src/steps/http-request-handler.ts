@@ -33,6 +33,9 @@ export const httpStepHandler: TaskHandler<'http-request-step'> = async ({input, 
           duration: 0,
           error: 'URL is required for HTTP request'
         },
+        // Payload records `errorMessage` for a failed task and discards its
+        // output, so this is what a workflow run shows as the step's error.
+        errorMessage: 'URL is required for HTTP request',
         state: 'failed'
       }
     }
@@ -53,6 +56,7 @@ export const httpStepHandler: TaskHandler<'http-request-step'> = async ({input, 
           duration: 0,
           error: `Invalid URL: ${typedInput.url}`
         },
+        errorMessage: `Invalid URL: ${typedInput.url}`,
         state: 'failed'
       }
     }
@@ -252,6 +256,9 @@ export const httpStepHandler: TaskHandler<'http-request-step'> = async ({input, 
         error: finalError.message,
         errorDetails // Include detailed error info (will be discarded by PayloadCMS)
       },
+      // The one part of a failed task that Payload keeps. It holds the reason
+      // only (a timeout, a network error), never the request's headers.
+      errorMessage: finalError.message,
       state: 'failed'
     }
   } catch (unexpectedError) {

@@ -24,6 +24,13 @@ import { getSharedState } from './shared-state.js'
 
 export type StepOutputSlot = {
   captured: boolean
+  /**
+   * The input the handler is called with instead of the job's stored input.
+   * Set when the step's own configuration holds a value under a key that is
+   * never stored (`password`, `apiKey`, …): the job in `payload-jobs` is
+   * queued without it, and the handler gets it here, from memory.
+   */
+  input?: Record<string, unknown>
   output?: Record<string, unknown>
   /**
    * Who the step acts as (the workflow's "Run as" setting). The slot is the
@@ -49,14 +56,15 @@ const WRAPPED = Symbol.for('payload-automation.stepOutputCapture')
 export const expectStepOutput = (
   payload: Payload,
   jobId: number | string,
-  runAs?: StepOutputSlot['runAs']
+  runAs?: StepOutputSlot['runAs'],
+  input?: StepOutputSlot['input']
 ): StepOutputSlot => {
   let slots = slotsByPayload.get(payload)
   if (!slots) {
     slots = new Map()
     slotsByPayload.set(payload, slots)
   }
-  const slot: StepOutputSlot = { captured: false, runAs }
+  const slot: StepOutputSlot = { captured: false, input, runAs }
   slots.set(String(jobId), slot)
   return slot
 }
@@ -86,7 +94,8 @@ export const withStepOutputCapture = <T extends TaskConfig<any>>(task: T): T => 
     // A step of a workflow that runs as a user gets a request that carries
     // that user (see bindStepRunAs); any other task gets its own request.
     const stepReq = bindStepRunAs(args.req, slot?.runAs)
-    let result = await handler(stepReq === args.req ? args : { ...args, req: stepReq })
+    const stepArgs = stepReq === args.req ? args : { ...args, req: stepReq }
+    let result = await handler(slot?.input ? { ...stepArgs, input: slot.input } : stepArgs)
     // Fields the host keeps from workflows (the field policy) are removed
     // from a document step's output here, before Payload's job runner writes
     // the output into the job's log in `payload-jobs`.
