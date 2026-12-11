@@ -103,7 +103,7 @@ The policy only decides what comes back into the workflow, not what a step may d
 
 An expression that reads a removed field does not fail, it gets no value. To make that visible the plugin compares the paths in step conditions, step inputs, trigger conditions and `discardRunWhen` with the policy, and warns once per workflow and path, in the server log and in the `logs` of the run that noticed it:
 
-```
+```text
 Workflow "Shop order paid", step "notify", reads "steps.read-payment.output.doc.order.accessToken", which the field policy removes ("accessToken" is not on the allowlist of collection "orders"), so it gets no value
 ```
 

@@ -59,7 +59,7 @@ To avoid it, pass the live request of the current operation, or a request withou
 
 A run writes several documents: the run, a job per step, and whatever its steps change. On a database without transactions a failure halfway leaves the earlier writes in place, and Payload's adapters run without transactions silently. The plugin therefore checks the database when Payload starts and logs one warning when it has no transactions:
 
-```
+```text
 Writes spanning several documents are not atomic on this database (SQLite). Reported for: @xtr-dev/payload-automation. Set PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING=true to silence this warning.
 ```
 
