@@ -1,8 +1,10 @@
 import type { Payload, PayloadRequest } from 'payload'
 
+import { deferUntilCommitted } from '@xtr-dev/payload-tx'
+
 import { getPluginConfig } from '../plugin/get-plugin-config.js'
 import { initializeLogger } from '../plugin/logger.js'
-import { deferUntilCommitted } from './after-commit.js'
+import { transactionEndedMessage } from './transaction-ended.js'
 import { type PayloadWorkflow, WorkflowExecutor } from './workflow-executor.js'
 
 export interface CustomTriggerOptions {
@@ -107,7 +109,8 @@ const deferredResult = (
  *
  * With a `req` that is part of an open database transaction the workflows
  * start after its commit, and every result is a deferred one (see
- * `TriggerResult.deferred`).
+ * `TriggerResult.deferred`). With a `req` whose transaction has already
+ * ended no workflow is started and every result has `status: 'failed'`.
  *
  * @example
  * ```typescript
@@ -259,10 +262,35 @@ export async function triggerCustomWorkflow(
       // deferUntilCommitted), so the workflow then starts after its commit.
       // A queued run is only recorded here, and is meant to be stored or
       // rolled back together with the caller's other writes.
-      const deferred = queued ? undefined : await deferUntilCommitted(payload, req, runWorkflow)
-      results.push(deferred
-        ? deferredResult(deferred.completion, workflow.id.toString(), workflow.name as string)
-        : await runWorkflow(workflowReq))
+      if (queued) {
+        results.push(await runWorkflow(workflowReq))
+        continue
+      }
+      const deferral = await deferUntilCommitted(payload, req, runWorkflow)
+      if (deferral.status === 'deferred') {
+        results.push(deferredResult(deferral.completion, workflow.id.toString(), workflow.name as string))
+      } else if (deferral.status === 'no-transaction') {
+        results.push(await runWorkflow(workflowReq))
+      } else {
+        // The caller's transaction has ended, so the workflow can neither
+        // wait for its commit nor assume the caller's changes are stored
+        // (see transactionEndedMessage). Reported like a workflow that
+        // failed before its run existed.
+        const error = transactionEndedMessage(`Workflow ${workflow.id.toString()}`)
+        logger.error({
+          error,
+          triggerSlug: slug,
+          workflowId: workflow.id.toString(),
+          workflowName: workflow.name
+        }, 'Failed to execute workflow')
+        results.push({
+          error,
+          runId: 'failed',
+          status: 'failed',
+          workflowId: workflow.id.toString(),
+          workflowName: workflow.name as string
+        })
+      }
     }
 
     return results
@@ -285,7 +313,8 @@ export async function triggerCustomWorkflow(
  * Trigger a single workflow by ID with custom trigger data.
  *
  * Throws, without creating a run, when the workflow does not exist, has no
- * trigger of type `triggerSlug`, or is disabled (`enabled: false`).
+ * trigger of type `triggerSlug`, or is disabled (`enabled: false`), and when
+ * `req` carries a database transaction that has already ended.
  *
  * Once the `workflow-runs` record exists the call resolves instead of
  * throwing: with `status: 'triggered'` when the run succeeded (or, in queue
@@ -418,9 +447,23 @@ export async function triggerWorkflowById(
   // deferUntilCommitted), so the workflow then starts after its commit. A
   // queued run is only recorded here, and is meant to be stored or rolled
   // back together with the caller's other writes.
-  const deferred = isQueueMode(payload) ? undefined : await deferUntilCommitted(payload, req, runWorkflow)
-  if (deferred) {
-    return deferredResult(deferred.completion, workflowIdText, name)
+  if (isQueueMode(payload)) {
+    return await runWorkflow(workflowReq)
+  }
+  const deferral = await deferUntilCommitted(payload, req, runWorkflow)
+  if (deferral.status === 'deferred') {
+    return deferredResult(deferral.completion, workflowIdText, name)
+  }
+  if (deferral.status === 'transaction-ended') {
+    // No run exists yet, so this is thrown like the other refusals above.
+    const error = new Error(transactionEndedMessage(`Workflow ${workflowIdText}`))
+    logger.error({
+      error: error.message,
+      runId: undefined,
+      triggerSlug,
+      workflowId
+    }, 'Failed to trigger workflow by ID')
+    throw error
   }
   return await runWorkflow(workflowReq)
 }

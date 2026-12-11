@@ -1,13 +1,12 @@
-import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { expectTransactions } from '@xtr-dev/payload-tx/testing'
 import { type Config, getPayload, type Payload, type PayloadRequest, type TaskConfig } from 'payload'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { WorkflowsPluginConfig } from '../../src/plugin/config-types.js'
 
-import { UNOBSERVED_END_CHECK_INTERVAL_MS } from '../../src/core/after-commit.js'
 import { buildTestConfig, noopTask } from './build-test-config.js'
 
 const uniqueId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -66,20 +65,37 @@ const failingPostHook: NonNullable<Config['plugins']>[number] = (config) => ({
   ),
 })
 
-// These tests need hooks to run inside a database transaction. Postgres always
-// uses one and MongoDB does on a replica set, so with TEST_DATABASE set the
-// configured server is used as it is. SQLite only uses transactions when the
-// adapter gets `transactionOptions`, so the default run switches them on.
-const transactionalDb = (dbFile: string) =>
-  process.env.TEST_DATABASE && process.env.TEST_DATABASE !== 'sqlite'
-    ? undefined
-    : sqliteAdapter({ client: { url: `file:${dbFile}` }, transactionOptions: {} })
+/**
+ * Adds an afterChange hook to `posts` that, when the request context says
+ * so, rolls the operation's transaction back underneath it. Applied before
+ * the automation plugin, so the automation hook then fires on a request
+ * that still carries the transaction although the database has ended it,
+ * which is what a failed operation sharing the transaction leaves behind.
+ */
+const rollingBackPostHook: NonNullable<Config['plugins']>[number] = (config) => ({
+  ...config,
+  collections: (config.collections ?? []).map((collection) =>
+    collection.slug === 'posts'
+      ? {
+          ...collection,
+          hooks: {
+            ...collection.hooks,
+            afterChange: [
+              async ({ doc, req }) => {
+                if (req.context.rollBackUnderneath) {
+                  await req.payload.db.rollbackTransaction((await req.transactionID)!)
+                }
+                return doc
+              },
+              ...(collection.hooks?.afterChange ?? []),
+            ],
+          },
+        }
+      : collection,
+  ),
+})
 
-// A MongoDB server without a replica set has no transactions; hooks then run
-// as they always did and there is nothing to defer.
-const hasTransactions = !(process.env.TEST_DATABASE === 'mongodb' && process.env.TEST_MONGODB_TRANSACTIONS === 'false')
-
-describe.runIf(hasTransactions)('workflows triggered from a hook inside a database transaction', () => {
+describe('workflows triggered from a hook inside a database transaction', () => {
   let dbFile: string
   let payload: Payload
 
@@ -87,9 +103,11 @@ describe.runIf(hasTransactions)('workflows triggered from a hook inside a databa
     dbFile = path.join(os.tmpdir(), `payload-automation-after-commit-${uniqueId()}.db`)
     payload = await getPayload({
       config: buildTestConfig({
-        db: transactionalDb(dbFile),
         dbFile,
         extraPlugins: [failingPostHook],
+        prePlugins: [rollingBackPostHook],
+        // Hooks must run inside a database transaction here, also on SQLite.
+        transactions: true,
         pluginOptions: { steps: [noopTask, lookupTask], ...pluginOptions },
       }),
       key: uniqueId(),
@@ -123,6 +141,12 @@ describe.runIf(hasTransactions)('workflows triggered from a hook inside a databa
   afterEach(async () => {
     await payload.destroy()
     removeDbFile(dbFile)
+  })
+
+  // Without transactions every test below would pass without testing anything.
+  it('runs on a database with transactions', async () => {
+    await init()
+    await expectTransactions(payload, { transactions: true })
   })
 
   it('runs the steps once the triggering operation has committed, before that operation returns', async () => {
@@ -189,6 +213,22 @@ describe.runIf(hasTransactions)('workflows triggered from a hook inside a databa
     expect((await payload.find({ collection: 'posts' })).docs).toHaveLength(0)
   })
 
+  it('starts no workflow when the transaction has ended before the hook fires', async () => {
+    await init()
+
+    await payload.create({ collection: 'posts', context: { rollBackUnderneath: true }, data: {} })
+
+    // The post was rolled back, so there is nothing for a workflow to act on.
+    expect((await payload.find({ collection: 'posts' })).docs).toHaveLength(0)
+    expect(postVisibleToStep).toEqual([])
+    expect(await findRuns()).toHaveLength(0)
+
+    // Later operations are not affected.
+    await payload.create({ collection: 'posts', data: {} })
+    expect(postVisibleToStep).toEqual([true])
+    expect((await findRuns()).map((run) => run.status)).toEqual(['completed'])
+  })
+
   it('still runs a workflow whose transaction was committed without the plugin seeing it', async () => {
     await init()
     // A reference to the adapter's own method, taken before the plugin
@@ -207,7 +247,8 @@ describe.runIf(hasTransactions)('workflows triggered from a hook inside a databa
         expect(postVisibleToStep).toEqual([true])
         expect((await findRuns()).map((run) => run.status)).toEqual(['completed'])
       },
-      { interval: 200, timeout: UNOBSERVED_END_CHECK_INTERVAL_MS * 5 }
+      // The check runs every 2 seconds while deferred work is waiting.
+      { interval: 200, timeout: 10_000 }
     )
   })
 

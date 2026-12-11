@@ -1,6 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
-import { getTransactionID, runAfterCommit, withoutTransaction } from '../core/after-commit.js'
+import { deferUntilCommitted } from '@xtr-dev/payload-tx'
+
 import { applyTriggerPolicy, getPolicyPlans } from '../core/field-policy.js'
 import { INTERNAL_READ_CONTEXT_KEY } from '../core/run-as.js'
 import { WorkflowExecutor } from '../core/workflow-executor.js'
@@ -12,6 +13,13 @@ import {
 } from './trigger-cache.js'
 
 export type TriggerType = 'collection' | 'global'
+
+/**
+ * Logged when a hook fires on a request whose database transaction has
+ * already ended, in which case its workflows are not started.
+ */
+export const TRANSACTION_ENDED_IN_HOOK =
+  'Workflow not started: the database transaction of the request that fired the trigger has already ended, so the change it made may have been rolled back'
 
 /**
  * The parts of a PayloadRequest that trigger expressions may read as
@@ -142,13 +150,13 @@ export const createTriggerHook = (config: TriggerConfig) => {
       // yet: they would act on a document that can still be rolled back, and
       // Payload's job runner, which works in transactions of its own, cannot
       // see a step job inserted by the open one. Inline workflows therefore
-      // start once that transaction has committed (see after-commit.ts), and
-      // not at all when it is rolled back. A queued workflow is only recorded
-      // here, as a pending run plus its job; those are written inside the
-      // transaction on purpose, so they are stored or rolled back together
-      // with the triggering change.
-      const transactionID = await getTransactionID(req)
-      const deferUntilCommitted = transactionID !== undefined && pluginConfig.execution?.mode !== 'queue'
+      // start once that transaction has committed (`deferUntilCommitted`),
+      // and not at all when it is rolled back. A queued workflow is only
+      // recorded here, as a pending run plus its job; those are written
+      // inside the transaction on purpose, so they are stored or rolled back
+      // together with the triggering change.
+      const queued = pluginConfig.execution?.mode === 'queue'
+      let deferredWorkflows = 0
 
       const triggerIds = matchingTriggers.map((t) => t.id)
 
@@ -244,17 +252,41 @@ export const createTriggerHook = (config: TriggerConfig) => {
           }
         }
 
-        if (deferUntilCommitted) {
-          // The run gets a request without the (by then finished)
-          // transaction, so its writes and its steps use their own.
-          runAfterCommit(payload, transactionID, () => runWorkflow(withoutTransaction(req)))
+        if (queued) {
+          await runWorkflow(req)
+          continue
+        }
+
+        // Deferred work gets a request without the (by then finished)
+        // transaction, so the run's writes and its steps use their own.
+        const deferral = await deferUntilCommitted(payload, req, runWorkflow)
+        if (deferral.status === 'deferred') {
+          deferredWorkflows += 1
           logger.debug({
             workflowId: workflow.id,
-            triggerId: firedTrigger.id,
-            transactionID
+            triggerId: firedTrigger.id
           }, 'Workflow deferred until the triggering transaction has committed')
-        } else {
+        } else if (deferral.status === 'no-transaction') {
           await runWorkflow(req)
+        } else {
+          // The request still carries a transaction, but the database no
+          // longer holds it as open. Payload commits after an operation's
+          // hooks, so a transaction that ended while its operation is still
+          // under way was rolled back (by a failed operation that shared it)
+          // or aborted by the database, and the change this hook reports is
+          // not stored. The other way to get here is a request kept from an
+          // operation that finished earlier, where it can no longer be told
+          // how the transaction ended. Either way there is no commit left to
+          // wait for, and starting the workflow now could act on a change
+          // that does not exist, so it is not started and the log says why.
+          logger.warn({
+            workflowId: workflow.id,
+            workflowName: workflow.name,
+            triggerId: firedTrigger.id,
+            triggerType: type,
+            slug,
+            hookType
+          }, TRANSACTION_ENDED_IN_HOOK)
         }
       }
 
@@ -263,7 +295,7 @@ export const createTriggerHook = (config: TriggerConfig) => {
         slug,
         hookType,
         workflowCount: workflows.length
-      }, deferUntilCommitted
+      }, deferredWorkflows > 0
         ? `${type} workflows deferred until the triggering transaction has committed`
         : `${type} workflow execution completed`)
 

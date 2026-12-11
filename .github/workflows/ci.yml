@@ -83,11 +83,10 @@ jobs:
       - name: Integration tests (Postgres)
         run: pnpm test:int
         env:
-          TEST_DATABASE: postgres
-          TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
-          # Makes the test of parallel steps fail when the database turns out
-          # to have no transactions, instead of passing without checking them.
-          TEST_REQUIRE_TRANSACTIONS: 'true'
+          DATABASE_ADAPTER: postgres
+          # Only used to reach the server: every Payload instance of the run
+          # gets a database of its own, dropped when the run ends.
+          DATABASE_URI: postgres://postgres:postgres@127.0.0.1:5432/postgres
 
   # The same integration tests on a MongoDB replica set. A replica set is what
   # makes Payload's MongoDB adapter use transactions, and MongoDB is the one
@@ -128,8 +127,8 @@ jobs:
       - name: Integration tests (MongoDB)
         run: pnpm test:int
         env:
-          TEST_DATABASE: mongodb
+          DATABASE_ADAPTER: mongodb
           # `replicaSet` is required: without it the adapter turns
-          # transactions off, whatever the server supports.
-          TEST_DATABASE_URL: mongodb://127.0.0.1:27017/?replicaSet=rs0
-          TEST_REQUIRE_TRANSACTIONS: 'true'
+          # transactions off, whatever the server supports, and the test
+          # setup refuses the URL.
+          DATABASE_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0

@@ -1,11 +1,17 @@
 import type { Payload, PayloadRequest } from 'payload'
 
 import {
+  AtomicUpdateUnavailableError,
+  claimUpdate,
+  hasActiveTransaction,
+  withoutTransaction
+} from '@xtr-dev/payload-tx'
+
+import {
   evaluateCondition as evalCondition,
   resolveStepInput as resolveInput,
   type ExpressionContext
 } from './expression-engine.js'
-import { getTransactionID, withoutTransaction } from './after-commit.js'
 import {
   applyStepOutputPolicy,
   applyTriggerPolicy,
@@ -1486,7 +1492,7 @@ export class WorkflowExecutor {
    * the run commits under them, which MongoDB answers with an error.
    */
   private async requestForRun(req: PayloadRequest): Promise<PayloadRequest> {
-    if (!req || await getTransactionID(req) !== undefined) {
+    if (!req || await hasActiveTransaction(this.payload, req)) {
       return req
     }
     return withoutTransaction(req)
@@ -1643,62 +1649,28 @@ export class WorkflowExecutor {
    * the run was not pending any more, i.e. another job runner claimed it.
    *
    * Payload's `update({ where })` reads the matching ids and then updates each
-   * one, so two runners could both see `pending`. Instead:
-   * - MongoDB: the adapter's `updateOne` with a `where` is a single
-   *   `findOneAndUpdate`, which matches and writes atomically.
-   * - SQL adapters (Postgres, SQLite): one `UPDATE ... WHERE status = 'pending'
-   *   RETURNING id` statement through the adapter's `execute`.
-   * - Any other adapter: a conditional `payload.update`, which is best-effort
-   *   under concurrency. Errors there are thrown, never read as "claimed".
+   * one, so two runners could both see `pending`. `claimUpdate` instead sends
+   * one conditional statement on Postgres, SQLite and MongoDB, inside the
+   * request's transaction when it has one, so the claim does not wait on a
+   * lock that same transaction holds.
+   *
+   * For any other adapter `claimUpdate` has no atomic statement and says so;
+   * the claim then falls back to a conditional `payload.update`, which is
+   * best-effort under concurrency. Errors are thrown, never read as "claimed".
    */
   private async claimPendingRun(runId: number | string, req: PayloadRequest): Promise<boolean> {
-    const db = this.payload.db as unknown as {
-      drizzle?: unknown
-      execute?: (args: { db?: unknown; drizzle?: unknown; raw: string }) => Promise<unknown>
-      name?: string
-      schemaName?: string
-      sessions?: Record<string, { db?: unknown }>
-      tableNameMap?: Map<string, string>
-    }
-
-    if (db.name === 'mongoose') {
-      const claimed = await this.payload.db.updateOne({
+    try {
+      return await claimUpdate(this.payload, {
+        id: runId,
         collection: 'workflow-runs',
-        data: { status: 'running' },
+        onlyIf: { status: 'pending' },
         req,
-        where: {
-          and: [
-            { id: { equals: runId } },
-            { status: { equals: 'pending' } }
-          ]
-        }
+        set: { status: 'running' },
       })
-      return claimed !== null
-    }
-
-    if (db.drizzle && typeof db.execute === 'function' && db.tableNameMap) {
-      // The id is inlined into raw SQL, so only accept plain numeric or
-      // uuid/text ids made of safe characters.
-      const idText = String(runId)
-      if (!/^[\w-]+$/.test(idText)) {
-        throw new Error(`Unexpected workflow run id: ${idText}`)
+    } catch (error) {
+      if (!(error instanceof AtomicUpdateUnavailableError)) {
+        throw error
       }
-      const quote = (name: string) => `"${name.replace(/"/g, '""')}"`
-      const tableName = db.tableNameMap.get('workflow_runs') ?? 'workflow_runs'
-      const table = db.schemaName ? `${quote(db.schemaName)}.${quote(tableName)}` : quote(tableName)
-      const idLiteral = typeof runId === 'number' ? idText : `'${idText}'`
-
-      // Run inside the request's transaction when there is one, so the claim
-      // does not wait on a lock that same transaction holds.
-      const transactionID = await getTransactionID(req)
-      const session = transactionID !== undefined ? db.sessions?.[String(transactionID)]?.db : undefined
-
-      const result = await db.execute({
-        db: session,
-        drizzle: db.drizzle,
-        raw: `UPDATE ${table} SET "status" = 'running' WHERE "id" = ${idLiteral} AND "status" = 'pending' RETURNING "id"`
-      }) as { rows?: unknown[] } | undefined
-      return (result?.rows?.length ?? 0) > 0
     }
 
     const claimed = await this.payload.update({

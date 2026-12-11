@@ -1,9 +1,10 @@
 import type { Payload, PayloadRequest } from 'payload'
 
+import { deferUntilCommitted } from '@xtr-dev/payload-tx'
 import { createLocalReq } from 'payload'
 
 import { initializeLogger } from '../plugin/logger.js'
-import { deferUntilCommitted } from './after-commit.js'
+import { transactionEndedMessage } from './transaction-ended.js'
 import {
   type ExecutionContext,
   type PayloadWorkflow,
@@ -104,7 +105,8 @@ const relationId = (value: unknown): number | string | undefined => {
  *
  * A failing step does not make this throw: the returned run then has
  * `status: 'failed'`. It does throw when the original run is missing, still
- * pending or running, or the workflow no longer exists.
+ * pending or running, or the workflow no longer exists, and when
+ * `options.req` carries a database transaction that has already ended.
  *
  * With `options.req` inside an open database transaction (the `req` of a
  * collection hook on Postgres, for example) the retry starts after that
@@ -222,9 +224,13 @@ export async function retryWorkflowRun(
 
   // The steps cannot run inside the caller's open transaction (see
   // deferUntilCommitted), so the retry then starts after its commit.
-  const deferred = await deferUntilCommitted(payload, req, runRetry)
-  if (deferred) {
-    return { completion: deferred.completion, deferred: true, id: '', status: 'deferred' }
+  const deferral = await deferUntilCommitted(payload, req, runRetry)
+  if (deferral.status === 'deferred') {
+    return { completion: deferral.completion, deferred: true, id: '', status: 'deferred' }
+  }
+  if (deferral.status === 'transaction-ended') {
+    // No new run exists yet, so this is thrown like the other refusals.
+    throw new Error(transactionEndedMessage(`The retry of workflow run ${String(runId)}`))
   }
   return await runRetry(req)
 }
