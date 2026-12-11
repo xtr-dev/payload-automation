@@ -16,7 +16,7 @@ Under `author` and `trigger-user` the built-in document steps (`create-document`
 
 - Collection access applies to every operation. A step the user may not perform fails, and the run with it (subject to the workflow's `errorHandling`), with an error that names the mode and the user:
 
-  ```
+  ```text
   Access denied: the workflow runs as its author (users:12), who may not create documents in "orders". (You are not allowed to perform this action.)
   ```
 

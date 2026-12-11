@@ -13,7 +13,7 @@ import { workflowsPlugin, SendEmailStepTask } from '@xtr-dev/payload-automation/
 // `welcomeEmail` is the workflow object that the quick start below defines.
 workflowsPlugin({
   collectionTriggers: { users: { afterChange: true } },
-  steps: [SendEmailStepTask],
+  steps: [SendEmailStepTask], // the step types workflows may use
   seedWorkflows: [welcomeEmail],
 })
 ```
@@ -28,7 +28,7 @@ workflowsPlugin({
 
 - Payload `^3.79.1`, with `react` `^19.0.0` and (for the admin panel) `@payloadcms/ui` `^3.79.1`. The plugin does not depend on Next.js itself.
 - Node.js `^18.20.2` or `>=20.9.0`.
-- Any Payload database adapter: MongoDB, Postgres (no extension needed) or SQLite. Workflows behave best on a database with transactions; see [Transactions](#transactions).
+- Any Payload database adapter: MongoDB, Postgres (no extension needed) or SQLite. On a database without transactions a workflow can run for an operation that fails afterwards; see [Transactions](#transactions).
 - No environment variables are required.
 
 ## Quick start
@@ -63,7 +63,7 @@ With the default settings you need no `jobs` configuration and no job runner: st
 
 **3. Create the database tables** (Postgres and SQLite; MongoDB needs nothing). The plugin adds four collections and four fields on `payload-jobs`. Run `pnpm payload migrate:create automation`, then `pnpm payload migrate`. In development with schema push (the default of the SQL adapters outside production) Payload creates the tables on the next start and you can skip both. Then run `pnpm payload generate:importmap`, because the admin panel loads three components from the plugin, and `pnpm payload generate:types` if you use generated types.
 
-**4. Define a workflow.** Workflows can be built in the admin panel or defined in code. This one is defined in code with the `seedWorkflows` option, which creates it at startup:
+**4. Define a workflow.** Workflows can be built in the admin panel or defined in code. This one is defined in code, in the file of your Payload config or a module it imports, and the `seedWorkflows` option creates it at startup:
 
 ```typescript
 import type { SeedWorkflow } from '@xtr-dev/payload-automation'
@@ -89,20 +89,42 @@ const welcomeEmail: SeedWorkflow = {
 }
 ```
 
-Add it to the options from step 2: `workflowsPlugin({ /* as above */ seedWorkflows: [welcomeEmail] })`. The trigger's collection and hook must be listed in `collectionTriggers`; otherwise seeding fails at startup with `Failed to seed workflow` in the log.
+The strings in `condition` and `input` are [JSONata](https://docs.jsonata.org) expressions, in which `=` compares and `&` joins strings. A step input is evaluated only when the whole string is wrapped in `{{ }}`; a condition is written bare. More in [Expressions](#expressions).
+
+Add the workflow to the options from step 2: `workflowsPlugin({ /* as above */ seedWorkflows: [welcomeEmail] })`. The trigger's collection and hook must be listed in `collectionTriggers`; otherwise seeding fails at startup with `Failed to seed workflow` in the log.
 
 **5. Trigger it and look at the run.** Start the app and create a user (admin panel, REST or `payload.create`). Then open the group **Automation** in the admin panel. **Workflows** lists "Send welcome email", marked read-only because it comes from code. **Workflow Runs** has one row with status **Completed**; open it to see the trigger data (the new user) and, under **Step Results**, the step `send-email` with status `succeeded`, its output, and its input: for a user with the address `ada@example.com`, `{ "to": "ada@example.com", "subject": "Welcome!", "text": "Thanks for joining, ada@example.com" }`.
 
-Without an email adapter Payload logs `Email attempted without being configured` and the step still succeeds; configure [Payload email](https://payloadcms.com/docs/email/overview) to send for real. Creating the user returned after the workflow had finished: by default a workflow runs inside the operation that triggers it.
+Without an email adapter Payload logs `Email attempted without being configured` and the step still succeeds; configure [Payload email](https://payloadcms.com/docs/email/overview) to send for real. The call that created the user returned only after the workflow had finished: by default a workflow runs inside the operation that triggers it.
 
-To build the same workflow by hand, create a document in **Automation Triggers** (type Collection Hook, collection `users`, hook After Create/Update), one in **Automation Steps** (type `send-email`, the input above as JSON in **Config**), and a **Workflow** that selects both.
+To build the same workflow by hand, create a document in **Automation Triggers** (type Collection Hook, collection `users`, hook After Create/Update, and under **Condition** the expression `trigger.operation = "create"`), one in **Automation Steps** (type `send-email`, and in **Config** the `input` object above as JSON; **Config** is what the seed format calls `input`), and a **Workflow** that selects the trigger and, under **Steps**, the step document with the **Slug** `send-email`. The one difference is whose access it uses: this workflow runs as you, its author, and the seeded one as `system` (see [Security](#security)).
+
+**6. Add a second step.** Workflow steps do not run in list order. They all start together, unless a step lists the slugs of the steps it waits for in `dependencies`. A step that reads another step's output must therefore depend on it. This version of `steps` stores the message id in an example `email-log` collection (one text field, `messageId`) and needs `CreateDocumentStepTask` in the plugin's `steps`:
+
+```typescript
+steps: [
+  { name: 'Send email', slug: 'send-email', type: 'send-email', input: { /* as in step 4 */ } },
+  {
+    name: 'Log the email',
+    slug: 'log-email',
+    type: 'create-document',
+    dependencies: ['send-email'], // wait for the step whose output is read below
+    input: {
+      collectionSlug: 'email-log',
+      data: { messageId: '{{steps.`send-email`.output.messageId}}' }, // backticks: the slug has a hyphen
+    },
+  },
+],
+```
+
+Without the `dependencies` line, `log-email` starts before `send-email` has an output. The expression then evaluates to nothing, the key `messageId` is left out, and the step creates a log entry without it. Nothing fails: the step is `succeeded` and the run `completed`.
 
 ## Concepts
 
 | Term | What it is | Stored in |
 |---|---|---|
-| **Workflow** | Triggers, an ordered list of workflow steps, and settings (`enabled`, `runAs`, `errorHandling`, `timeout`, `discardRunWhen`). It runs when any one of its triggers fires. A workflow saved as a draft runs too; `enabled` is the switch. | `workflows` |
-| **Trigger document** | One event to listen for: a `type` (`collection-hook`, `global-hook`, `scheduled`, `webhook` or `manual`), the fields that type needs, and an optional `condition`. Workflows can share it. | `automation-triggers` |
+| **Workflow** | Triggers, a list of workflow steps, and settings (`enabled`, `runAs`, `errorHandling`, `timeout`, `discardRunWhen`). It runs when any one of its triggers fires. The steps run in parallel, not in list order, unless they declare `dependencies` (see [Order and failure](#order-and-failure)). `discardRunWhen` is an expression evaluated when all steps have finished: when it is true, the run is deleted instead of stored as `completed`. A workflow saved as a draft runs too; `enabled` is the switch. | `workflows` |
+| **Trigger document** | One event to listen for: a `type` (`collection-hook`, `global-hook`, `scheduled`, `webhook`, or `manual` for a start [from code](#from-code)), the fields that type needs, and an optional `condition`. Workflows can share it. | `automation-triggers` |
 | **Step type** | A [Payload task](https://payloadcms.com/docs/jobs-queue/tasks) passed in the `steps` option, identified by its slug (`send-email`). | your config |
 | **Step document** | A reusable, configured step: a `name`, a step type and `config`, the input for the task. Workflows can share it. | `automation-steps` |
 | **Workflow step** | One entry of a workflow's `steps` list: a reference to a step document plus what is specific to this workflow, namely a `slug` (unique in the workflow), and optionally `stepName`, `inputOverrides`, `condition` and `dependencies`. | inside the workflow |
@@ -111,7 +133,7 @@ To build the same workflow by hand, create a document in **Automation Triggers**
 
 **Input of a workflow step.** The input is `{ ...config, ...inputOverrides }`: a top-level key in the workflow step's `inputOverrides` replaces the same key of the step document's `config` as a whole (nested objects are not merged). The result is then searched for [expressions](#expressions) and handed to the task.
 
-**Two ways to write a workflow.** In the admin panel you create the three kinds of documents yourself. A `seedWorkflows` entry, as in the quick start, describes all three in one object: each entry of `triggers` (`type`, `parameters`, `condition`) becomes a trigger document, and each entry of `steps` (`name`, `slug`, `type`, `input`, `condition`, `dependencies`) becomes a step document plus a workflow step that both hold `input`. Workflows created this way are read-only in the admin panel and the API, and are updated at startup when the code changes. The full format is in [SEEDING_WORKFLOWS.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/SEEDING_WORKFLOWS.md).
+**Two ways to write a workflow.** In the admin panel you create the three kinds of documents yourself. A `seedWorkflows` entry, as in the quick start, describes all three in one object: each entry of `triggers` (`type`, `parameters`, `condition`) becomes a trigger document, and each entry of `steps` (`name`, `slug`, `type`, `input`, `condition`, `dependencies`) becomes a step document, which gets `input` as its `config`, plus a workflow step, which gets the same `input` as its `inputOverrides`. Workflows created this way are read-only in the admin panel and the API, and are updated at startup when the code changes. The full format is in [SEEDING_WORKFLOWS.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/SEEDING_WORKFLOWS.md).
 
 **Where steps run** is the plugin option `execution.mode`. With `'inline'` (the default) they run inside the hook or call that fired the trigger, which waits for them. With `'queue'` the trigger only stores a run with status `pending` and one extra job (`automation-workflow-run`); the steps run when your own Payload job runner processes that job, so nothing runs until you have one.
 
@@ -119,13 +141,12 @@ To build the same workflow by hand, create a document in **Automation Triggers**
 
 A workflow acts on your data and stores what it saw. Decide these before production:
 
-- **What a run stores, and who reads it.** A run holds the trigger data (for a hook: the document as the Local API reads it, including fields with `hidden: true` or `access.read`), every step's input after expressions were evaluated (with `[redacted]` in place of [credentials](https://github.com/xtr-dev/payload-automation/blob/main/docs/http-request-step.md#credentials-in-stored-runs)), every step's output (HTTP response bodies, documents) and logs. Only Payload's auth secrets (`hash`, `salt`, `password`, reset and verification tokens, API keys) are always removed. By default the four automation collections can be read and written by every user who can log in to the admin panel.
-- **`fieldPolicy`** limits what is stored and what expressions can read. `{ hiddenFields: true, hideFromExpressions: true }`, as in the quick start, removes every field your config marks `hidden` or gives an `access.read` function, everywhere. Add `collections: { <slug>: { allow: [...] } }` to show workflows only the listed fields of a collection, or `{ deny: [...] }` to remove some. Both options are off by default, and a denylist without `hideFromExpressions` can still be read by expressions. It does not cover the output of the HTTP step and of custom steps, or data passed in from code and webhooks. Details: [field-policy.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/field-policy.md).
-- **Whose access the steps use.** A workflow built in the admin panel runs as its *author*, the user who last saved it: the built-in document steps apply that user's access control. A workflow from `seedWorkflows` runs as `system`, with full access. See [Run As](#access-control-and-run-as).
-- **Custom step types act with full access** in every mode, unless their handler passes `getRunAs(req).access` to its Local API calls ([example](https://github.com/xtr-dev/payload-automation/blob/main/docs/run-as.md#run-as-in-custom-steps)).
+- **What a run stores, and who reads it.** A run holds the trigger data (for a hook: the document as the Local API reads it, including fields with `hidden: true` or `access.read`), every step's input after expressions were evaluated (with `[redacted]` in place of [credentials](https://github.com/xtr-dev/payload-automation/blob/main/docs/http-request-step.md#credentials-in-stored-runs)), every step's output (HTTP response bodies, documents) and logs. Only Payload's auth secrets (`hash`, `salt`, `password`, reset and verification tokens, API keys) are always removed. With `stripUserData: true` the stored trigger data has no user objects, and the run's `triggeredBy` field holds `<collection>:<id>` instead of the user's email address. By default the four automation collections can be read and written by every user who can log in to the admin panel; change that with the [`access` option](#access-control-and-run-as).
+- **`fieldPolicy`** limits what is stored and what expressions can read. `hiddenFields: true` keeps every field your config marks `hidden` or gives an `access.read` function out of what is stored. `hideFromExpressions: true` also removes those fields, and the fields of a denylist, from what conditions and step inputs can read. Add `collections: { <slug>: { allow: [...] } }` to show workflows only the listed fields of a collection, or `{ deny: [...] }` to remove some. `hiddenFields` and `hideFromExpressions` are off by default, and a denylist without `hideFromExpressions` can still be read by expressions. The policy does not cover the output of the HTTP step and of custom steps, or data passed in from code and webhooks. Details: [field-policy.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/field-policy.md).
+- **Whose access the steps use.** A workflow built in the admin panel runs as its *author*, the user who last saved it: the built-in document steps apply that user's access control. A workflow from `seedWorkflows` runs as `system`, with full access. Trigger and step documents can be shared between workflows, so updating one through the admin panel, REST or GraphQL is refused with a 403 when a workflow that uses it runs as another author, or as `system` while you lack the `runAs.allowSystem` permission. Another user can therefore not change what your workflow does with your access; they have to save the workflow, which makes them its author. Deleting such a document is not refused. See [Run As](#access-control-and-run-as).
+- **Custom step types act with full access**, whatever the workflow's Run as setting, unless their handler passes `getRunAs(req).access` to its Local API calls ([example](#custom-step-types)).
 - **Credentials for HTTP steps** are typed into a step document's `config` or a workflow step's `inputOverrides` and stored there as plain JSON, readable by everyone who may read `automation-steps` and `workflows`. Runs and jobs store `[redacted]` in place of `authentication.token`, `authentication.password`, `authentication.headerValue`, credential headers and the password in a URL; a secret in a query string or request body is stored as it is ([what is and is not redacted](https://github.com/xtr-dev/payload-automation/blob/main/docs/http-request-step.md#credentials-in-stored-runs)). Expressions cannot read secrets from the environment: `$env()` only returns variables whose name starts with `PUBLIC_`. To keep a secret out of the database, write a custom step type that reads `process.env` in its handler.
 - **Which addresses HTTP steps may call.** Everyone who may write a workflow chooses URLs your server requests. The HTTP step refuses loopback, private, link-local (cloud metadata) and other non-public addresses, for the URL, for what its host name resolves to, and for every redirect. Allow the internal services your workflows need with `httpStep: { allowInternalAddresses: ['10.20.0.0/16', 'billing.internal'] }`. [What the check covers and what it does not](https://github.com/xtr-dev/payload-automation/blob/main/docs/http-request-step.md#internal-addresses-are-blocked).
-- **The HTTP step can reach any address the server can**, including `localhost` and private networks; there is no allowlist. Everyone who may edit step documents or workflows can make the server send requests.
 
 ## Triggers
 
@@ -133,7 +154,7 @@ A workflow acts on your data and stores what it saw. Decide these before product
 
 `collectionTriggers` and `globalTriggers` choose which hooks the plugin registers. A trigger document can only select a collection or global listed there, and it only fires for a hook that is registered.
 
-| | With `true` | Can be enabled by name: `{ users: { afterLogin: true } }` |
+| | With `{ users: true }` | Can be enabled by name: `{ users: { afterLogin: true } }` |
 |---|---|---|
 | Collections | `afterChange`, `afterDelete`, `afterRead` | `beforeValidate`, `beforeChange`, `beforeDelete`, `beforeRead`, `beforeOperation`, `afterOperation`, `afterError`, and on auth collections `beforeLogin`, `afterLogin`, `afterLogout`, `afterForgotPassword`, `afterRefresh`, `afterMe`, `refresh`, `me` |
 | Globals | `afterChange`, `afterRead` | `beforeValidate`, `beforeChange`, `beforeRead`, `beforeOperation` |
@@ -155,7 +176,7 @@ curl -X POST https://your-app.example/api/automation/webhooks/order-paid \
 ```
 
 - Responses: `404` for a path no trigger has, `401` without a valid secret, `200` with one entry per enabled workflow (`triggered`, `skipped` when the trigger's condition is false, or `failed` with an `error`). With inline execution the response is sent after all steps have finished.
-- Expressions see the JSON body as `trigger.body` (and `trigger.doc`) and the query string as `trigger.query`. Request headers are not available.
+- Expressions see the JSON body as `trigger.body` (`trigger.doc` holds the same value) and the query string as `trigger.query`. Request headers are not available.
 - Only a SHA-256 hash of the secret is stored. It is never shown again; enter a new one to rotate it. Use a long random value (`openssl rand -hex 32`). In `seedWorkflows`, the secret is `parameters.webhookSecret` and the path `parameters.webhookPath`.
 
 ### Schedules
@@ -164,20 +185,23 @@ A trigger document of type **Scheduled (Cron)** has a cron expression and an opt
 
 ### From code
 
-A workflow with a trigger document of type **Manual** can be started from server code. `payload` is your Payload instance and `workflowId` the id of such a workflow:
+A workflow with a trigger document of type **Manual** can be started from server code. `payload` is your Payload instance. `triggerWorkflowById` takes the workflow's id, which for a seeded workflow you look up by its `slug` (`import-report` is an example):
 
 ```typescript
 import { triggerWorkflowById, triggerCustomWorkflow } from '@xtr-dev/payload-automation/server'
 
-// One workflow. The fourth argument is available to expressions as trigger.data.
-const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'import' })
+const { docs } = await payload.find({ collection: 'workflows', where: { slug: { equals: 'import-report' } }, limit: 1 })
+
+// One workflow. The third argument names the type of the trigger document to fire.
+// The fourth is available to expressions as trigger.data.
+const result = await triggerWorkflowById(payload, String(docs[0].id), 'manual', { source: 'import' })
 if (result.status === 'failed') console.error(result.error, result.runId)
 
 // Every enabled workflow that has a manual trigger.
 const results = await triggerCustomWorkflow(payload, { data: { source: 'import' } })
 ```
 
-Despite its name, `triggerCustomWorkflow` cannot define trigger types of your own; the five types are fixed. To give a group of workflows their own event, give them a manual trigger with a `condition` on the data, for example `trigger.data.source = "import"`.
+The third argument must be the `type` of one of the workflow's trigger documents, normally `'manual'`; with any other value the call throws. Despite its name, `triggerCustomWorkflow` cannot define trigger types of your own; the five types are fixed. It starts every enabled workflow with a manual trigger (at most 100). Neither function evaluates the trigger document's `condition`, so to start only some of those workflows, call `triggerWorkflowById` for each.
 
 | Result `status` | Situation | Meaning |
 |---|---|---|
@@ -190,14 +214,16 @@ Arguments and errors are in the [function reference](#function-reference).
 
 ### Transactions
 
-On a database with transactions (Postgres, a MongoDB replica set, SQLite with `transactionOptions`) a workflow triggered inside a transaction starts after the commit and not at all after a rollback. At startup the plugin logs one warning when the database has no transactions (silence it with `PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING=true`), and a hook or call whose request carries a transaction that has already ended starts nothing: the hook logs a warning, the functions throw or return a failed result. Details: [transactions.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/transactions.md).
+On a database with transactions (Postgres, a MongoDB replica set, SQLite with `transactionOptions`) a workflow triggered inside a transaction starts after the commit and not at all after a rollback. Without transactions the workflow runs inside the hook, so it has already run when the operation fails afterwards, and a run that fails halfway leaves its earlier writes in place. The plugin logs one warning at startup when the database has no transactions (silence it with `PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING=true`).
+
+A request can carry a transaction that has already ended, for example a `req` kept from an earlier operation and passed to a later one. Nothing starts for such a request: a hook logs a warning, and the functions throw or return a failed result. Details: [transactions.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/transactions.md).
 
 ## Expressions
 
 Step inputs and conditions use [JSONata](https://docs.jsonata.org), a query language for JSON.
 
 - **In a step input** (`config`, `inputOverrides`, or `input` in `seedWorkflows`), a string is evaluated only when the **whole** string is wrapped in `{{ }}`. Anything else is passed through as written. Objects and arrays are searched value by value.
-- **A condition** (on a trigger document, on a workflow step, and `discardRunWhen`) is a bare expression without `{{ }}`. A trigger whose condition is false does not start the workflow; a workflow step whose condition is false is recorded as `skipped`.
+- **A condition** (on a trigger document, on a workflow step, and `discardRunWhen`) is a bare expression without `{{ }}`. A trigger whose condition is false does not start the workflow (hook, webhook and scheduled triggers; a start [from code](#from-code) skips the trigger's condition); a workflow step whose condition is false is recorded as `skipped`.
 
 ```typescript
 // Input of a step in a workflow triggered by a hook on an example `orders` collection
@@ -220,7 +246,7 @@ Step inputs and conditions use [JSONata](https://docs.jsonata.org), a query lang
 | `trigger.firedTrigger` | The trigger document that fired (hook, webhook and scheduled triggers) |
 | `steps.<slug>.output`, `steps.<slug>.state`, `steps.<slug>.error` | Output, state and error of an earlier workflow step, by its `slug`. `state` has the values of a step's [status](#runs-and-statuses) |
 
-A slug with a hyphen must be quoted with backticks, because JSONata reads `-` as minus: `` {{steps.`send-email`.output.messageId}} ``. A step is also available under its step name when that does not collide with a slug. Besides JSONata's own functions, expressions can call `$now()` (ISO time), `$timestamp()` (milliseconds), `$uuid()`, `$default(value, fallback)`, `$coalesce(a, b, ...)`, `$json(string)`, `$stringify(value)`, `$keys(obj)`, `$values(obj)`, `$has(obj, key)`, and `$env(name)`, which returns an environment variable only when its name starts with `PUBLIC_`.
+A slug with a hyphen must be quoted with backticks, because JSONata reads `-` as minus: `` {{steps.`send-email`.output.messageId}} ``. A step is also available under its step name when that does not collide with a slug; quote a name with spaces the same way. Besides JSONata's own functions, expressions can call `$now()` (ISO time), `$timestamp()` (milliseconds), `$uuid()`, `$default(value, fallback)`, `$coalesce(a, b, ...)`, `$json(string)`, `$stringify(value)`, `$keys(obj)`, `$values(obj)`, `$has(obj, key)`, and `$env(name)`, which returns an environment variable only when its name starts with `PUBLIC_`.
 
 **When an expression fails.** An expression is stopped after 5 seconds. A condition that fails or times out counts as false. A step input expression that fails or times out is not an error: the string is passed to the step unevaluated, `{{ }}` included. One that evaluates to nothing leaves the key out.
 
@@ -232,7 +258,7 @@ Pass the ones you use in `steps`. All are exported from `@xtr-dev/payload-automa
 
 | Step type (export) | Input | Output | Fails when |
 |---|---|---|---|
-| `http-request-step` (`HttpRequestStepTask`) | `url`, `method` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`; default `GET`), `headers`, `body` (sent with POST, PUT and PATCH; an object is sent as JSON), `timeout` (ms, default 30000), `authentication` (`{ type: 'bearer', token }`, `{ type: 'basic', username, password }` or `{ type: 'apikey', headerName, headerValue }`), `failOnErrorStatus` (default `true`), `retries` (0 to 5), `retryDelay` | `status`, `statusText`, `headers` (names in lower case), `body` (the response text), `data` (the parsed body when the response is JSON, else `null`), `duration` | The URL is missing or invalid, the address is [internal and not allowed](#security), the request cannot be made or times out, or **the response status is 4xx or 5xx**. With `failOnErrorStatus: false` a response never fails the step: test `steps.<slug>.output.status` in a condition |
+| `http-request-step` (`HttpRequestStepTask`) | `url`, `method` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`; default `GET`), `headers`, `body` (sent with POST, PUT and PATCH; an object is sent as JSON), `timeout` (ms, default 30000), `authentication` (`{ type: 'bearer', token }`, `{ type: 'basic', username, password }` or `{ type: 'apikey', headerName, headerValue }`), `failOnErrorStatus` (default `true`), `retries` (0 to 5), `retryDelay` (ms, default 1000) | `status`, `statusText`, `headers` (names in lower case), `body` (the response text), `data` (the parsed body when the response is JSON, else `null`), `duration` | The URL is missing or invalid, the address is [internal and not allowed](#security), the request cannot be made or times out, or **the response status is 4xx or 5xx**. With `failOnErrorStatus: false` a response never fails the step: test `steps.<slug>.output.status` in a condition |
 | `create-document` (`CreateDocumentStepTask`) | `collectionSlug`, `data`, `draft`, `locale` | `id`, `doc` | Input is missing, or Payload refuses (validation, access) |
 | `read-document` (`ReadDocumentStepTask`) | `collectionSlug`, and `id` or `where`; `limit` (default 10), `sort`, `locale`, `depth` | `docs` (always a list), `doc` (the document with that `id`, or the first match, or `null`), `totalDocs` | `collectionSlug` is missing, the `id` does not exist, or access is denied. No match for `where` is not a failure |
 | `update-document` (`UpdateDocumentStepTask`) | `collectionSlug`, `id`, `data`, `draft`, `locale` | `id`, `doc` | Input is missing, or Payload refuses |
@@ -266,17 +292,27 @@ export const SlackMessageStep: TaskConfig<'slack-message'> = {
 }
 ```
 
-Pass it as `workflowsPlugin({ steps: [SlackMessageStep] })`. The plugin registers it in `jobs.tasks`; do not add it there yourself. A step fails when its handler throws or returns `{ state: 'failed', errorMessage }`; the message becomes the step's `error`. A handler that reads or writes documents acts with full access unless it uses `getRunAs`, see [Security](#security).
+Pass it as `workflowsPlugin({ steps: [SlackMessageStep] })`. The plugin registers it in `jobs.tasks`; do not add it there yourself. A step fails when its handler throws or returns `{ state: 'failed', errorMessage }`; the message becomes the step's `error`. A handler that reads or writes documents acts with full access, whatever the workflow's Run as setting, unless it spreads the `access` that `getRunAs` returns into its Local API calls. This handler reads an example `orders` collection with the access the workflow runs as:
+
+```typescript
+import { getRunAs } from '@xtr-dev/payload-automation/server'
+
+handler: async ({ req }) => {
+  const { access } = getRunAs(req) // { overrideAccess, user, req }
+  const { docs } = await req.payload.find({ collection: 'orders', ...access })
+  return { state: 'succeeded', output: { docs } }
+},
+```
 
 ### Order and failure
 
-Workflow steps without `dependencies` run in parallel. `dependencies` lists the slugs of the workflow steps a step waits for; it starts when all of them are done. Slugs must be unique within a workflow and are compared exactly, and a dependency on an unknown slug or a cycle fails the run.
+Workflow steps without `dependencies` run in parallel, whatever their position in the list. `dependencies` lists the slugs of the workflow steps a step waits for; it starts when all of them are done. Slugs must be unique within a workflow and are compared exactly, and a dependency on an unknown slug or a cycle fails the run.
 
-When a step fails, the workflow's `errorHandling` decides: `stop` (default) fails the run; `continue` runs the steps that do not depend on the failed one, records its dependents as `skipped`, and ends the run as `completed`; `retry` first retries every failing step (3 times, 1 s apart, unless set) and then fails the run. A step document can carry its own retry settings, and a workflow's `timeout` (default 300000 ms) limits the whole run. All rules: [retries-and-timeout.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/retries-and-timeout.md).
+When a step fails, the workflow's `errorHandling` decides: `stop` (default) fails the run; `continue` runs the steps that do not depend on the failed one, records its dependents as `skipped`, and ends the run as `completed`; `retry` first retries every failing step (by default 3 times, 1 s apart) and then fails the run. A step document can carry its own retry settings (`retryOnFailure`, `maxRetries`, `retryDelay`), and a workflow's `timeout` (default 300000 ms) limits the whole run. All rules: [retries-and-timeout.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/retries-and-timeout.md).
 
 ## Runs and statuses
 
-Every execution is a document in `workflow-runs` (admin panel: **Automation > Workflow Runs**) with `triggerData`, `stepResults`, `context`, `logs`, `error` and a status. The plugin never deletes runs, except those a workflow's `discardRunWhen` expression marks as idle.
+Every execution is a document in `workflow-runs` (admin panel: **Automation > Workflow Runs**) with `triggerData`, `stepResults`, `context` (the trigger data and step outputs that expressions read), `logs`, `error` and a status. The plugin never deletes runs, except those for which a workflow's [`discardRunWhen`](#concepts) expression is true.
 
 | Status | Of a run | Of a step (an entry of `stepResults`) |
 |---|---|---|
@@ -289,7 +325,7 @@ Every execution is a document in `workflow-runs` (admin panel: **Automation > Wo
 
 The stored field is called `status` in both places. Expressions read a step's status as `steps.<slug>.state`, and a task handler returns it as `state`: the same values under another name. The run's status field also has the option `cancelled`, which the plugin never sets.
 
-Reading a step result, discarding idle runs and `retryWorkflowRun` (start a new run from a stored one): [runs.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/runs.md).
+Reading a step result, discarding runs with `discardRunWhen` and `retryWorkflowRun` (start a new run from a stored one): [runs.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/runs.md).
 
 ## Function reference
 
@@ -299,12 +335,12 @@ All from `@xtr-dev/payload-automation/server`. `payload` is the Payload instance
 |---|---|---|
 | `workflowsPlugin(options)` | A Payload plugin | When the config is built: a `fieldPolicy` that contradicts itself (a rule with both `allow` and `deny`), or an `httpStep.allowInternalAddresses` entry that is not an address, a range or a host name |
 | `triggerWorkflowById(payload, workflowId, triggerType, data?, req?)`. `triggerType` is the `type` of one of the workflow's trigger documents, normally `'manual'` | `Promise<TriggerResult>`: `{ status: 'triggered' \| 'failed', runId, workflowId, workflowName, error?, discarded?, deferred?, completion? }` | Before a run exists: the workflow is not found, has no trigger of that type, or is disabled; the run cannot be created; `req` carries an ended transaction. A failing step does not throw |
-| `triggerCustomWorkflow(payload, { data?, req?, user?, slug? })`. `slug` is the trigger type to match, default `'manual'`; `user` is `{ id?, email? }` | `Promise<TriggerResult[]>`, one per workflow started; `[]` when none matched. A workflow that could not start has `status: 'failed'` and `runId: 'failed'` | Only when the workflows cannot be looked up |
+| `triggerCustomWorkflow(payload, { data?, req?, user?, slug? })`. `slug` is the trigger type to match: one of the five types, default `'manual'`; any other value matches no workflow. `user` (`{ id?, email? }`) is recorded on the run as who triggered it and, when no `req` is passed, is the user a `trigger-user` workflow acts as (an id in the collection `users`) | `Promise<TriggerResult[]>`, one per workflow started; `[]` when none matched. A workflow that could not start has `status: 'failed'` and `runId: 'failed'` | Only when the workflows cannot be looked up |
 | `retryWorkflowRun(payload, runId, { resumeFromFailedStep?, req? })` | `Promise` of the new `workflow-runs` document | The run is not found, is `pending` or `running`, or its workflow is gone; `req` carries an ended transaction. A failing step does not throw |
-| `runScheduledTriggers(payload, { now?, req? })` | `Promise<ScheduledTriggerResult[]>`: `{ status: 'triggered' \| 'skipped' \| 'failed', triggerId, workflowId, runId?, error? }` | When the trigger documents cannot be read |
+| `runScheduledTriggers(payload, { now?, req? })`. Fires the scheduled triggers that are due at `now` (default: the current time). The plugin's own job calls it; call it yourself from your own timer when you set `scheduledTriggers: false` | `Promise<ScheduledTriggerResult[]>`: `{ status: 'triggered' \| 'skipped' \| 'failed', triggerId, workflowId, runId?, error? }` | When the trigger documents cannot be read |
 | `findStepResult(stepResults, slug, stepName?)` | The matching entry of a run's `stepResults`, or `undefined` | Never |
 | `getRunAs(req)`, in a task handler | `{ access, mode, user }`; spread `access` into Local API calls | Never |
-| `applyFieldPolicy(payload, { collection } \| { global }, value)` | A copy of the document or list of documents with the field policy applied | |
+| `applyFieldPolicy(payload, { collection } \| { global }, value)`, for a custom step that returns documents | A copy of the document or list of documents with the field policy applied | |
 
 With a `req` inside an open transaction, `triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun` and `runScheduledTriggers` return a deferred result instead; the shapes differ per function and are listed in [transactions.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/transactions.md#calls-from-code-inside-a-transaction).
 
@@ -324,7 +360,7 @@ Also exported: the six step tasks and their handlers (`httpStepHandler`, `create
 | `execution.maxInProcessRetryDelay` | `number` (ms) | `5000` | Queue mode: a longer retry delay pauses the run instead of blocking the runner |
 | `scheduledTriggers` | `false \| { tick?, queue? }` | `{ tick: '* * * * *', queue: 'default' }` | How often, and on which queue, due scheduled triggers are looked for. `false` registers no task |
 | `fieldPolicy` | `{ collections?, globals?, hiddenFields?, hideFromExpressions? }` | none | Fields kept out of runs and expressions, see [Security](#security) |
-| `stripUserData` | `boolean` | `false` | Leave user objects out of stored runs and store `triggeredBy` as `<collection>:<id>` |
+| `stripUserData` | `boolean` | `false` | Leave user objects out of stored runs and store the run's `triggeredBy` field as `<collection>:<id>` instead of the user's email address |
 | `access` | per collection slug, a partial Payload `access` object | admin users | See [Access control](#access-control-and-run-as) |
 | `runAs.allowSystem` | `({ req }) => boolean \| Promise<boolean>` | nobody | Who may save a workflow that runs as `system` through the admin panel, REST or GraphQL |
 | `triggerCacheTTL` | `number` (ms) | `60000` | How long the list of hook triggers is cached; `0` queries on every hook call |
@@ -342,7 +378,7 @@ The plugin's own log lines follow the environment variable `PAYLOAD_AUTOMATION_L
 
 | `runAs` | The steps act as | Default for | Notes |
 |---|---|---|---|
-| `author` | The user who last saved the workflow | Workflows created in the admin panel, REST or GraphQL | Saving a workflow makes you its author. For hook triggers the trigger document is reduced to what the author may read, which costs a user lookup and access checks on every event |
+| `author` | The user who last saved the workflow | Workflows created in the admin panel, REST or GraphQL | Saving a workflow makes you its author. For hook triggers the document that fired the hook (`trigger.doc`, and the other documents in the trigger data) is reduced to what the author may read, which costs a user lookup and access checks on every event |
 | `trigger-user` | The user whose request fired the trigger; public access when nobody was logged in | | Not available with scheduled and webhook triggers |
 | `system` | Nobody: full access | Workflows from `seedWorkflows` or created by code without a user | Nobody may choose it in the admin panel until you grant it with `runAs.allowSystem` |
 
@@ -352,11 +388,13 @@ The setting applies to the four document step types. `http-request-step`, `send-
 
 - **Values under keys named like auth secrets only reach a step from its own configuration.** The keys are `password`, `hash`, `salt`, `apiKey`, `apiKeyIndex`, `resetPasswordToken`, `resetPasswordExpiration` and `_verificationToken`. A value you write under such a key in a step's configuration (`authentication.password` on the HTTP step, `data.password` on `create-document`) reaches the step's handler, also when the value is an expression; the run, the step's job in `payload-jobs` and `steps.<slug>.input` in later steps show `[redacted]` instead. Inside a value that an expression returns (`{{trigger.previousDoc}}`), these keys are removed at any depth before the step gets it. Two exceptions: a task whose `handler` is a module path string, or one added to `jobs.tasks` after this plugin, gets its input without these keys; and a `data` value written as a JSON string is stored as written.
 - **No loop protection**, see [hooks](#collection-and-global-hooks). One hook event starts at most 100 workflows.
-- **Order of plugins.** A collection named in `collectionTriggers` must exist when the plugin runs, so a collection added by another plugin needs that plugin listed first (Payload's implicit `users` collection does not count: declare it). The same holds for auth collections whose users author workflows, and for tasks: a task added to `jobs.tasks` after this plugin, or one whose `handler` is a module path string, returns its output to the workflow only with `jobs.deleteJobOnComplete: false`, always runs as `system`, and has its output logged on the job before the field policy is applied.
-- **Deleting a trigger or step document that workflows share is not guarded** by the Run As rules; only documents used by read-only workflows are locked.
+- **Order of plugins.** A collection named in `collectionTriggers` must exist when the plugin runs, so a collection added by another plugin needs that plugin listed first (Payload's implicit `users` collection does not count: declare it). The same holds for auth collections whose users author workflows.
+- **Step types the plugin cannot wrap.** The plugin wraps the handler of every task that is in `jobs.tasks` when it runs. It cannot wrap a task that a plugin listed later adds to `jobs.tasks`, or one whose `handler` is a module path string. Such a step type returns its output to the workflow only with `jobs.deleteJobOnComplete: false`. It always runs as `system`. Its output is logged on the job before the field policy is applied.
+- **Deleting a trigger or step document that workflows share is not guarded** by the Run As rules, which only refuse updates (see [Security](#security)); only documents used by read-only workflows are locked against deletion.
 - **Scheduled triggers fire at most once**: a crash between claiming an occurrence and running it skips that occurrence.
 - **A running step cannot be interrupted**: after a workflow timeout its HTTP request or write still finishes, and only the result is discarded.
-- **No retention**: runs accumulate in `workflow-runs`, and with `jobs.deleteJobOnComplete: false` jobs in `payload-jobs`. There is no button in the admin panel to start or retry a workflow.
+- **No retention**: runs accumulate in `workflow-runs`, and with `jobs.deleteJobOnComplete: false` jobs in `payload-jobs`. Delete old ones yourself.
+- **No button in the admin panel** starts or retries a workflow; use the functions under [From code](#from-code).
 
 ## When a workflow does not run
 
