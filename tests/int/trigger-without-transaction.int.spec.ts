@@ -64,6 +64,7 @@ describe('workflows triggered from a hook of a request that populated a relation
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'on article change',
         slug: `articles-${uniqueId()}`,
         triggers: [trigger.id],

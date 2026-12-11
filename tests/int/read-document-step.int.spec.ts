@@ -81,6 +81,7 @@ describe('read-document step output', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'read then consume',
         slug: `read-consume-${uniqueId()}`,
         triggers: [trigger.id],

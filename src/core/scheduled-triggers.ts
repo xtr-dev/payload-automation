@@ -11,6 +11,7 @@ import { getPluginLogger } from '../plugin/logger.js'
 import { parseSchedule } from '../utils/schedule.js'
 import { transactionEndedMessage } from './transaction-ended.js'
 import { WorkflowExecutor } from './workflow-executor.js'
+import { NOT_A_DRAFT } from './workflow-status.js'
 
 /**
  * Slug of the job task that fires due `scheduled` triggers. The plugin
@@ -281,9 +282,14 @@ export const runScheduledTriggers = async (
     depth: 2,
     pagination: false,
     req,
+    // A draft workflow does not run (see workflow-status.ts). Like for a
+    // disabled workflow, the occurrence is consumed all the same.
     where: {
-      enabled: { equals: true },
-      triggers: { in: firing.map(({ trigger }) => trigger.id) },
+      and: [
+        { enabled: { equals: true } },
+        { triggers: { in: firing.map(({ trigger }) => trigger.id) } },
+        NOT_A_DRAFT,
+      ],
     },
   })
 

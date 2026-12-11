@@ -86,7 +86,7 @@ const resumed = await retryWorkflowRun(payload, failedRunId, { resumeFromFailedS
 
 - A step that fails again does not make the call throw; check `status` on the returned run.
 - The call throws when the original run does not exist, is still `pending` or `running`, has no workflow, or its workflow no longer exists.
-- The retry uses the workflow's current definition, does not evaluate the trigger's condition again, and runs even when the workflow is disabled.
+- The retry uses the workflow's current definition, does not evaluate the trigger's condition again, and runs even when the workflow is disabled. It throws when the workflow is a draft: what is stored for an unpublished workflow is not meant to run. Publish the workflow, then retry.
 - It always runs inline, also with `execution: { mode: 'queue' }`, so the returned run is finished.
 - With `resumeFromFailedStep`, a succeeded step is only reused when it is at the same position, references the same step document and has the same slug as in the original run. Entries without a stored slug skip the slug check.
 - Expressions see `trigger` as it was stored on the original run.

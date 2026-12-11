@@ -162,6 +162,7 @@ describe('step retries and workflow timeout', () => {
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'retry test',
         slug: `retry-${uniqueId()}`,
         triggers: [trigger.id],

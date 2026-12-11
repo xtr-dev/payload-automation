@@ -560,7 +560,7 @@ describe('seedWorkflows', () => {
     const before = await findWorkflow(twoStepWorkflow.slug)
     const other = await payload!.create({
       collection: 'workflows',
-      data: { name: 'Made in the admin panel', slug: 'handmade', triggers: before.triggers, steps: [] },
+      data: { _status: 'published', name: 'Made in the admin panel', slug: 'handmade', triggers: before.triggers, steps: [] },
     })
 
     await boot([

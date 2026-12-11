@@ -46,7 +46,7 @@ describe('claims on a database adapter without an atomic conditional update', ()
     const executor = new WorkflowExecutor(payload, payload.logger) as unknown as { claimPendingRun: Claim }
     const workflow = await payload.create({
       collection: 'workflows',
-      data: { name: 'claim test', slug: `claim-${uniqueId()}` },
+      data: { _status: 'published', name: 'claim test', slug: `claim-${uniqueId()}` },
     })
     const createRun = (status: string) =>
       payload.create({
@@ -85,6 +85,7 @@ describe('claims on a database adapter without an atomic conditional update', ()
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'scheduled workflow',
         slug: `scheduled-${uniqueId()}`,
         triggers: [dueTrigger, unseenTrigger],

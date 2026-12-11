@@ -5,6 +5,7 @@ import { deferUntilCommitted } from '@xtr-dev/payload-tx'
 import { applyTriggerPolicy, getPolicyPlans } from '../core/field-policy.js'
 import { INTERNAL_READ_CONTEXT_KEY } from '../core/run-as.js'
 import { WorkflowExecutor } from '../core/workflow-executor.js'
+import { NOT_A_DRAFT } from '../core/workflow-status.js'
 import { getPluginConfig } from './get-plugin-config.js'
 import { getPluginLogger } from './logger.js'
 import {
@@ -164,14 +165,18 @@ export const createTriggerHook = (config: TriggerConfig) => {
 
       const triggerIds = matchingTriggers.map((t) => t.id)
 
-      // Step 2: Find all enabled workflows that reference any of these triggers
+      // Step 2: Find all enabled, published workflows that reference any of
+      // these triggers. A draft does not run (see workflow-status.ts).
       const { docs: workflows } = await payload.find({
         collection: 'workflows',
         depth: 2, // Load trigger and step details
         limit: 100,
         where: {
-          enabled: { equals: true },
-          triggers: { in: triggerIds }
+          and: [
+            { enabled: { equals: true } },
+            { triggers: { in: triggerIds } },
+            NOT_A_DRAFT
+          ]
         }
       })
 
@@ -181,7 +186,7 @@ export const createTriggerHook = (config: TriggerConfig) => {
           slug,
           hookType,
           triggerIds
-        }, 'No enabled workflows found for matching triggers')
+        }, 'No enabled, published workflows found for matching triggers')
         return
       }
 

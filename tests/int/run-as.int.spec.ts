@@ -258,6 +258,7 @@ const createWorkflow = async (
   return payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: `run-as-${uniqueId()}`,
       slug: `run-as-${uniqueId()}`,
       steps: workflowSteps,
@@ -701,7 +702,7 @@ describe('a workflow\'s "Run as" setting', () => {
     const save = (user: AnyUser, data: Record<string, unknown>) =>
       payload.create({
         collection: 'workflows',
-        data: { name: `saved-${uniqueId()}`, slug: `saved-${uniqueId()}`, ...data } as never,
+        data: { _status: 'published', name: `saved-${uniqueId()}`, slug: `saved-${uniqueId()}`, ...data } as never,
         overrideAccess: false,
         user,
       })
@@ -834,7 +835,7 @@ describe('a workflow\'s "Run as" setting', () => {
     it('refuses author without a user to be the author', async () => {
       await expect(payload.create({
         collection: 'workflows',
-        data: { name: 'no author', slug: `no-author-${uniqueId()}`, runAs: 'author' } as never,
+        data: { _status: 'published', name: 'no author', slug: `no-author-${uniqueId()}`, runAs: 'author' } as never,
       })).rejects.toThrow(/runAs/)
     })
 

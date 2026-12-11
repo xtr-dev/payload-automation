@@ -67,6 +67,7 @@ const createManualWorkflow = async (payload: Payload): Promise<string> => {
   const workflow = await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'produce then consume',
       slug: `produce-consume-${uniqueId()}`,
       triggers: [trigger.id],

@@ -3,6 +3,7 @@ import type { Endpoint, PayloadRequest } from 'payload'
 import type { ExecutionContext, PayloadWorkflow } from '../core/workflow-executor.js'
 
 import { WorkflowExecutor } from '../core/workflow-executor.js'
+import { NOT_A_DRAFT } from '../core/workflow-status.js'
 import { getPluginLogger } from './logger.js'
 import { normalizeWebhookPath, webhookSecretMatches } from '../utils/webhook.js'
 
@@ -119,9 +120,14 @@ export const webhookEndpoint: Endpoint = {
         collection: 'workflows',
         depth: 2,
         pagination: false,
+        // A draft workflow does not run (see workflow-status.ts). Like a
+        // disabled one, it gets no entry in the response.
         where: {
-          enabled: { equals: true },
-          triggers: { in: triggerIds },
+          and: [
+            { enabled: { equals: true } },
+            { triggers: { in: triggerIds } },
+            NOT_A_DRAFT,
+          ],
         },
       })
 

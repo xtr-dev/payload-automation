@@ -111,6 +111,7 @@ describe('recording a failed run when the write itself is rejected', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'failed write',
         slug: `failed-write-${uniqueId()}`,
         triggers: [trigger.id],

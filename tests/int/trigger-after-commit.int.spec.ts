@@ -125,6 +125,7 @@ describe('workflows triggered from a hook inside a database transaction', () => 
     await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'look up the changed post',
         slug: `lookup-${uniqueId()}`,
         triggers: [trigger.id],

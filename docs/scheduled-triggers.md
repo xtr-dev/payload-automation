@@ -57,7 +57,7 @@ Call `await payload.jobs.handleSchedules()` and then `await payload.jobs.run()`.
 - Firing is at most once: a crash between the claim and the run skips that occurrence.
 - Occurrences missed during downtime fire once in total, not once each.
 - A new or changed schedule starts counting from the save time, so past occurrences are never backfilled.
-- Occurrences that pass while a workflow is disabled, or whose trigger condition is false, are consumed, not fired later.
+- Occurrences that pass while a workflow is disabled or a draft, or whose trigger condition is false, are consumed, not fired later.
 - Every fired occurrence stores a run. A trigger's condition is evaluated before any step runs and only sees the schedule's own data, so it cannot skip a tick that turns out to have nothing to do. Use the workflow's [`discardRunWhen`](./runs.md#keeping-idle-runs-out-of-the-history) to keep those runs out of the history.
 - Precision is the tick: with the default, up to about a minute late.
 

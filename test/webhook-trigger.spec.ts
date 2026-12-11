@@ -144,7 +144,7 @@ describe('webhook triggers', { timeout: 30000 }, () => {
     })
     await payload.create({
       collection: 'workflows',
-      data: { name: 'Last hook', slug: 'last-hook', enabled: true, triggers: [last.docs[0].id], steps: [] },
+      data: { _status: 'published', name: 'Last hook', slug: 'last-hook', enabled: true, triggers: [last.docs[0].id], steps: [] },
     })
 
     expect((await callWebhook(payload, 'hook-104', { 'x-webhook-secret': 'wrong' })).status).toBe(401)

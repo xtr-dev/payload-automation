@@ -101,7 +101,7 @@ The deferred result differs per function:
 Rules that hold for all four:
 
 - On a deferred result `status: 'triggered'` only says the workflow was accepted, and `runId` (or `id`) is an empty string because no run exists yet. Use `completion` for the outcome.
-- A trigger's `condition` is evaluated when the call is made, not after the commit. A workflow it keeps from starting gets a result with `status: 'skipped'`, which is not deferred and has no `completion`.
+- Whether the workflow is a draft is checked, and a trigger's `condition` evaluated, when the call is made, not after the commit. A workflow that is kept from starting gets a result with `status: 'skipped'`, which is not deferred and has no `completion`.
 - Do not await `completion` before the transaction has ended: it only settles after the commit or rollback. In a hook, the operation that owns the transaction commits after your hook returns, so awaiting it inside the hook never finishes.
 - The commit itself waits for the run (`payload.db.commitTransaction`, or the operation that owns the transaction), so the operation still returns after the last step.
 - `completion` rejects only where the direct call would have thrown after its checks: when the run could not be created. You can ignore the promise; a rejection is logged and never becomes an unhandled rejection.

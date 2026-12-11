@@ -45,7 +45,11 @@ export default [
                 sourceType: 'module',
                 ecmaVersion: 'latest',
                 projectService: {
-                    maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 50,
+                    // The test files below are not part of tsconfig.json and are
+                    // linted through the default project. There are more of them
+                    // than the limit of 50 this was first set to, and ESLint
+                    // refuses to lint at all once the limit is passed.
+                    maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 100,
                     allowDefaultProject: [
                         'scripts/*.ts',
                         '*.js',

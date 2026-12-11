@@ -229,6 +229,7 @@ describe('field policy', () => {
     return payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: `on ${collection}`,
         slug: `on-${collection}-${uniqueId()}`,
         errorHandling: options.errorHandling ?? 'stop',

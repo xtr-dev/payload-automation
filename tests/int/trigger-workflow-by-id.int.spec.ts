@@ -52,6 +52,7 @@ const createManualWorkflow = async (
   const workflow = await payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'manual workflow',
       slug: `manual-${uniqueId()}`,
       enabled,
@@ -119,7 +120,7 @@ describe('triggerWorkflowById', () => {
 
     const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'other' })
 
-    expect(result).toEqual({ runId: '', status: 'skipped', workflowId, workflowName: 'manual workflow' })
+    expect(result).toEqual({ reason: 'condition', runId: '', status: 'skipped', workflowId, workflowName: 'manual workflow' })
     expect(await allRuns(payload)).toHaveLength(0)
   })
 
@@ -209,7 +210,7 @@ describe('triggerCustomWorkflow', () => {
     })
     await payload.create({
       collection: 'workflows',
-      data: { name: 'Hook only', slug: `hook-only-${uniqueId()}`, triggers: [hookTrigger.id], steps: [] },
+      data: { _status: 'published', name: 'Hook only', slug: `hook-only-${uniqueId()}`, triggers: [hookTrigger.id], steps: [] },
     })
 
     const results = await triggerCustomWorkflow(payload, { data: { source: 'test' } })

@@ -64,6 +64,7 @@ const createWorkflow = async (payload: Payload) => {
   return payload.create({
     collection: 'workflows',
     data: {
+      _status: 'published',
       name: 'retry me',
       slug: `retry-me-${uniqueId()}`,
       errorHandling: 'stop',
@@ -168,6 +169,7 @@ describe('retryWorkflowRun', () => {
     await payload!.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'continue on error',
         slug: `continue-${uniqueId()}`,
         errorHandling: 'continue',

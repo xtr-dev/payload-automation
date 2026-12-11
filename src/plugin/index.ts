@@ -21,6 +21,7 @@ import { allCollectionHooks, allGlobalHooks } from '../triggers/hook-options.js'
 import { describeError } from '../utils/describe-error.js'
 import { WORKFLOW_RUN_TASK_SLUG } from '../core/workflow-executor.js'
 import { createWorkflowRunTask } from '../core/workflow-run-task.js'
+import { warnAboutEnabledDrafts } from '../core/workflow-status.js'
 import { getConfigLogger, getPluginLogger } from './logger.js'
 import { seedWorkflows } from './seed-workflows.js'
 import { withTriggerCacheInvalidation } from './trigger-cache.js'
@@ -348,6 +349,10 @@ export const workflowsPlugin =
       if (pluginOptions.seedWorkflows && pluginOptions.seedWorkflows.length > 0) {
         await seedWorkflows(payload, pluginOptions.seedWorkflows, logger)
       }
+
+      // After seeding, which publishes the seeded workflows an earlier
+      // version stored as drafts, so those are not reported.
+      await warnAboutEnabledDrafts(payload, logger)
 
         logger.info(`Plugin configuration: ${collectionCount} collection triggers, ${globalCount} global triggers, ${stepCount} steps`
       )

@@ -36,6 +36,7 @@ import { canReceiveStepInput, expectStepOutput, releaseStepOutput } from './step
 import {getPluginConfig} from "../plugin/get-plugin-config.js";
 import {WorkflowsPluginConfig} from "../plugin/config-types.js";
 import { describeError } from '../utils/describe-error.js'
+import { draftWorkflowMessage, isDraftWorkflow } from './workflow-status.js'
 
 /**
  * Type for workflow data from the refactored collection
@@ -1694,6 +1695,12 @@ export class WorkflowExecutor {
         depth: 2,
         req
       }) as unknown as PayloadWorkflow
+      if (isDraftWorkflow(workflow)) {
+        // Unpublished after the run was queued (or suspended for a retry).
+        // What is stored now is a draft nobody released, so no step runs
+        // and the run is recorded as failed with the reason.
+        throw new Error(draftWorkflowMessage(workflowId))
+      }
       resolvedSteps = await this.resolveWorkflowSteps(workflow)
       claimed = await this.claimPendingRun(workflowRun.id, req)
       if (!claimed) {

@@ -108,6 +108,7 @@ describe('workflows.readOnly field and collection access', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'attacker workflow',
         slug: `attacker-${uniqueId()}`,
         readOnly: true,
@@ -135,6 +136,7 @@ describe('workflows.readOnly field and collection access', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'seeded-style workflow',
         slug: `seeded-style-${uniqueId()}`,
         readOnly: true,
@@ -165,6 +167,7 @@ describe('workflows.readOnly field and collection access', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'mutable workflow',
         slug: `mutable-${uniqueId()}`,
         readOnly: false,
@@ -192,6 +195,7 @@ describe('workflows.readOnly field and collection access', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'immutable workflow',
         slug: `immutable-${uniqueId()}`,
         readOnly: true,

@@ -106,6 +106,7 @@ describe('discardRunWhen', () => {
     const workflow = await payload.create({
       collection: 'workflows',
       data: {
+        _status: 'published',
         name: 'release unpaid orders',
         slug: `release-${uniqueId()}`,
         discardRunWhen,
