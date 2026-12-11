@@ -31,7 +31,8 @@ import {
   toRunAsUserRef,
   toStoredRunUser
 } from './run-as.js'
-import { expectStepOutput, releaseStepOutput } from './step-output-capture.js'
+import { redactCredentials, REDACTED } from './credential-redaction.js'
+import { canReceiveStepInput, expectStepOutput, releaseStepOutput } from './step-output-capture.js'
 import {getPluginConfig} from "../plugin/get-plugin-config.js";
 import {WorkflowsPluginConfig} from "../plugin/config-types.js";
 import { describeError } from '../utils/describe-error.js'
@@ -683,14 +684,28 @@ export class WorkflowExecutor {
 
     // Resolve input using JSONata expressions
     const rawInput = await this.resolveStepInput(step.config, this.stepInputContext(context))
-    // The copy that is stored and shown: on the run, in the context of later
-    // steps and on the step's job in `payload-jobs`.
-    const resolvedInput = this.sanitizeStepData(rawInput)
-    // The copy the step's handler works with, when it differs: the same
-    // input with the secret-named values the author wrote into the step's
-    // configuration (see `sanitizeStepData`).
-    const handlerInput = this.sanitizeStepData(rawInput, step.config)
-    const authoredInput = containsAuthSecretKey(handlerInput) ? handlerInput : undefined
+    // The copy the step's handler works with: the input with the
+    // secret-named values the author wrote into the step's configuration
+    // (see `sanitizeStepData`) and with its credentials.
+    const handlerInput = this.sanitizeStepData(rawInput, { config: step.config, secrets: 'keep' })
+    // The copy that is stored and shown: on the run and in the context of
+    // later steps. It has a placeholder where the configuration holds a
+    // secret-named value and where the input holds a credential (see
+    // credential-redaction.ts).
+    const withoutSecrets = this.sanitizeStepData(rawInput, { config: step.config, secrets: 'redact' })
+    const resolvedInput = redactCredentials(withoutSecrets)
+    // What goes on the step's job in `payload-jobs`. A handler the plugin
+    // wrapped is handed `handlerInput` in memory, so its job gets the stored
+    // copy. Any other handler reads its input from the job and would send a
+    // placeholder as if it were the credential, so its job keeps the input
+    // as it was before placeholders existed: without the secret-named keys,
+    // with everything else as resolved.
+    const handedOver = canReceiveStepInput(this.payload, step.stepType)
+    const jobInput = handedOver ? resolvedInput : this.sanitizeStepData(rawInput)
+    // The handler only needs an input of its own when the job's differs.
+    const authoredInput = handedOver && (resolvedInput !== withoutSecrets || containsAuthSecretKey(handlerInput))
+      ? handlerInput
+      : undefined
     if (run.closed) {
       return result
     }
@@ -732,7 +747,7 @@ export class WorkflowExecutor {
         result.retryCount = result.attempts - 1
 
         try {
-          const output = await this.runStepAttempt(step, resolvedInput, req, jobMeta, tracker, run.runAs, authoredInput)
+          const output = await this.runStepAttempt(step, jobInput, req, jobMeta, tracker, run.runAs, authoredInput)
           if (run.closed) {
             return result
           }
@@ -822,15 +837,14 @@ export class WorkflowExecutor {
    * documents. A new job per attempt also keeps one `payload-jobs` record
    * (with the automation fields) per attempt.
    *
-   * The job is queued with `resolvedInput`, the input as it may be stored.
-   * `authoredInput`, when given, is what the handler receives instead: the
-   * same input including the values that are never stored. It is handed over
-   * in memory, so it only reaches a handler the plugin wrapped (see
-   * step-output-capture.ts); any other handler gets the job's stored input.
+   * The job is queued with `jobInput`. `authoredInput`, when given, is what
+   * the handler receives instead: the same input including the values that
+   * are never stored. It is handed over in memory, which only works for a
+   * handler the plugin wrapped (see step-output-capture.ts).
    */
   private async runStepAttempt(
     step: ResolvedStep,
-    resolvedInput: Record<string, unknown>,
+    jobInput: Record<string, unknown>,
     req: PayloadRequest,
     jobMeta: WorkflowJobMeta,
     tracker: { jobId?: number | string },
@@ -838,7 +852,7 @@ export class WorkflowExecutor {
     authoredInput?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const job = await this.payload.jobs.queue({
-      input: resolvedInput,
+      input: jobInput,
       req,
       task: step.stepType,
     })
@@ -1041,20 +1055,23 @@ export class WorkflowExecutor {
    * input name, and a session token only reaches a step input when the
    * workflow references it explicitly.
    *
-   * `authored` is the step's configuration before its expressions were
-   * evaluated, and is only passed for the copy of an input that the step's
-   * handler receives. A key from AUTH_SECRET_KEYS is then kept where the
-   * configuration itself has that key: the workflow's author wrote it there
-   * (`authentication.password` of an HTTP step, `data.password` of a
-   * create-document step), and without it the step cannot do what it was
-   * configured to do. The exception follows the configuration's literal
-   * objects and arrays only. Whatever an expression returned has a string
-   * (the expression) in the configuration, so everything inside it is
-   * cleaned as described above, also when it sits under a key the author
-   * wrote. Without `authored` no such key is kept, which is the copy to
-   * store.
+   * `authored` is given for a step's input and says what to do with a key
+   * from AUTH_SECRET_KEYS that the step's configuration itself has, that
+   * is, one the workflow's author wrote (`authentication.password` of an
+   * HTTP step, `data.password` of a create-document step). `config` is the
+   * configuration before its expressions were evaluated.
+   * - `secrets: 'keep'` keeps the value: this is the copy for the step's
+   *   handler, which cannot do what it was configured to do without it.
+   * - `secrets: 'redact'` puts a placeholder in its place: this is the copy
+   *   to store, where the placeholder shows that a value is configured
+   *   without showing it.
+   * Either way this follows the configuration's literal objects and arrays
+   * only. Whatever an expression returned has a string (the expression) in
+   * the configuration, so everything inside it is cleaned as described
+   * above, also when it sits under a key the author wrote. Without
+   * `authored` every such key is dropped.
    */
-  private sanitizeStepData<T>(value: T, authored?: unknown): T {
+  private sanitizeStepData<T>(value: T, authored?: { config: unknown; secrets: 'keep' | 'redact' }): T {
     const stripUser = this.config.stripUserData === true
     // Maps each visited original to its cleaned copy. The copy is registered
     // before its children are cleaned, so an object referenced twice (e.g.
@@ -1105,12 +1122,18 @@ export class WorkflowExecutor {
         if (stripUser && !inDocument && key === 'user' && val !== null && typeof val === 'object') {
           continue
         }
+        if (AUTH_SECRET_KEYS.has(key) && authored?.secrets === 'redact') {
+          // Nothing to hide in an empty setting, and showing it as empty
+          // tells the reader that no value is configured.
+          copy[key] = val === undefined || val === null || val === '' ? val : REDACTED
+          continue
+        }
         copy[key] = clean(val, inDocument || DOCUMENT_KEYS.has(key), authoredKey ? templateKeys[key] : undefined)
       }
       return copy
     }
 
-    return clean(value, false, authored) as T
+    return clean(value, false, authored?.config) as T
   }
 
   /**
@@ -1931,10 +1954,10 @@ export class WorkflowExecutor {
               startedAt: now,
               completedAt: now,
               duration: 0,
-              // Results stored before secret stripping existed, or under an
-              // older field policy, may still carry what is removed today,
-              // so clean them again before reuse.
-              input: this.sanitizeStepData(reusable.input ?? undefined),
+              // Results stored before secret stripping or credential
+              // redaction existed, or under an older field policy, may still
+              // carry what is removed today, so clean them again before reuse.
+              input: redactCredentials(this.sanitizeStepData(reusable.input ?? undefined)),
               output: applyStepOutputPolicy(
                 this.policyPlans('stored'),
                 reusable.input,

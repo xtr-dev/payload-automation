@@ -79,6 +79,8 @@ describe('step inputs with keys named like auth secrets', () => {
         jobs: jobs ? { ...jobs, tasks: [] } : undefined,
         pluginOptions: {
           collectionTriggers: { posts: true, users: true },
+          // The HTTP steps below call a server on this machine.
+          httpStep: { allowInternalAddresses: ['127.0.0.1'] },
           steps: [noopTask, captureTask, CreateDocumentStepTask, HttpRequestStepTask],
         },
       }),
@@ -131,9 +133,11 @@ describe('step inputs with keys named like auth secrets', () => {
 
     const run = await onlyRun()
     expect(run.status).toBe('completed')
+    // A placeholder shows where the configuration holds a value.
     expect(run.stepResults?.[0]?.input).toEqual({
-      authentication: { type: 'basic', username: 'authored-user' },
-      rows: [{ label: 'first' }],
+      apiKey: '[redacted]',
+      authentication: { type: 'basic', password: '[redacted]', username: 'authored-user' },
+      rows: [{ hash: '[redacted]', label: 'first' }],
     })
     const jobs = await payload!.find({ collection: 'payload-jobs', depth: 0 })
     expect(jobs.docs.length).toBeGreaterThan(0)
@@ -194,7 +198,7 @@ describe('step inputs with keys named like auth secrets', () => {
     expect(run.status).toBe('completed')
     const login = await payload!.login({ collection: 'users', data: { email, password: 'authored-password' } })
     expect(login.user.email).toBe(email)
-    expect(run.stepResults?.[0]?.input).toEqual({ collectionSlug: 'users', data: { email } })
+    expect(run.stepResults?.[0]?.input).toEqual({ collectionSlug: 'users', data: { email, password: '[redacted]' } })
     expect(JSON.stringify(run)).not.toContain('authored-password')
   })
 
@@ -218,7 +222,7 @@ describe('step inputs with keys named like auth secrets', () => {
     const run = await onlyRun()
     expect(run.status).toBe('completed')
     expect(received).toEqual([`Basic ${Buffer.from('authored-user:authored-password').toString('base64')}`])
-    expect(run.stepResults?.[0]?.input?.authentication).toEqual({ type: 'basic', username: 'authored-user' })
+    expect(run.stepResults?.[0]?.input?.authentication).toEqual({ type: 'basic', password: '[redacted]', username: 'authored-user' })
     expect(JSON.stringify(run)).not.toContain('authored-password')
   })
 
@@ -236,7 +240,7 @@ describe('step inputs with keys named like auth secrets', () => {
 
     const run = await onlyRun()
     expect(run.status).toBe('failed')
-    expect(run.stepResults?.[0]?.error).toMatch(/^Network error: /)
+    expect(run.stepResults?.[0]?.error).toMatch(/^Network error: .*ECONNREFUSED/)
     expect(run.error).toContain('Network error: ')
   })
 })

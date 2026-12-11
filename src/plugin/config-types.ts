@@ -386,6 +386,36 @@ export type WorkflowsPluginConfig<
     triggerCacheTTL?: number
 
     /**
+     * Settings of the built-in HTTP request step (`http-request-step`).
+     */
+    httpStep?: {
+      /**
+       * Which internal addresses the step may send requests to. By default
+       * it refuses every address that is not on the public internet:
+       * loopback (`127.0.0.0/8`, `::1`), private ranges (`10.0.0.0/8`,
+       * `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), link-local
+       * (`169.254.0.0/16`, which holds the cloud metadata service, and
+       * `fe80::/10`), the unspecified address and other reserved ranges, in
+       * IPv4, IPv6 and the IPv6 forms that carry an IPv4 address. The check
+       * is made on the address the connection goes to, for the URL and for
+       * every redirect, so a public name that resolves or redirects to an
+       * internal address is refused too.
+       *
+       * - a list: entries are IP addresses (`'127.0.0.1'`), CIDR ranges
+       *   (`'10.20.0.0/16'`) or host names (`'billing.internal'`). A listed
+       *   host name is allowed whatever it resolves to.
+       * - `true`: no address is refused.
+       *
+       * Whoever may write workflows can make the server call everything
+       * that is allowed here, so list what workflows need rather than
+       * setting `true`.
+       *
+       * Defaults to `false` (no internal address is allowed).
+       */
+      allowInternalAddresses?: boolean | string[]
+    }
+
+    /**
      * Logging configuration.
      * Set to true to enable debug logging.
      */

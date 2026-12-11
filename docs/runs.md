@@ -11,7 +11,7 @@ A *run* is one execution of a workflow, stored as a document in the `workflow-ru
 | `status` | `pending`, `running`, `completed` or `failed` (see the [README](../README.md#runs-and-statuses)). |
 | `startedAt`, `completedAt`, `duration` | Timing; `duration` is in milliseconds. |
 | `triggerData`, `inputs` | What the trigger handed the workflow: the hook arguments, the webhook body, the data passed from code. Both fields hold the same value. |
-| `stepResults` | One entry per workflow step: `step` (the step document), `slug`, `stepName`, `stepIndex`, `status`, `startedAt`, `completedAt`, `duration`, `input` (after expressions were evaluated), `output`, `error`, `attempts`, `retryCount`, `lastError`, `nextRetryAt`. |
+| `stepResults` | One entry per workflow step: `step` (the step document), `slug`, `stepName`, `stepIndex`, `status`, `startedAt`, `completedAt`, `duration`, `input` (after expressions were evaluated, with `[redacted]` in place of [credentials](./http-request-step.md#credentials-in-stored-runs)), `output`, `error`, `attempts`, `retryCount`, `lastError`, `nextRetryAt`. |
 | `context` | The values expressions saw: `trigger`, and per step `steps.<slug>` with `state`, `input`, `output`, `error`. |
 | `outputs` | The output of every succeeded step, keyed by step name. |
 | `triggeredBy` | The email of the user whose request started the run, or `system` when there was none. With the plugin option `stripUserData`: `<collection>:<id>`. |

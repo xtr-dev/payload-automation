@@ -15,6 +15,7 @@ import {
   SCHEDULED_TRIGGERS_TASK_SLUG,
 } from '../core/scheduled-triggers.js'
 import { getPolicyPlans, normalizeFieldPolicy } from '../core/field-policy.js'
+import { createAddressPolicy } from '../utils/internal-address.js'
 import { withStepOutputCapture } from '../core/step-output-capture.js'
 import { allCollectionHooks, allGlobalHooks } from '../triggers/hook-options.js'
 import { describeError } from '../utils/describe-error.js'
@@ -70,6 +71,9 @@ export const workflowsPlugin =
     // denylist for one collection), so the mistake stops the build instead
     // of silently picking one of the two.
     normalizeFieldPolicy(pluginOptions)
+    // Likewise for the addresses the HTTP step may call: an entry that is
+    // not an address, a range or a host name is reported now.
+    createAddressPolicy(pluginOptions.httpStep?.allowInternalAddresses)
 
     applyCollectionsConfig<TSlug>(pluginOptions, config)
 

@@ -113,13 +113,21 @@ export const HttpRequestStepTask = {
       ]
     },
     {
+      name: 'failOnErrorStatus',
+      type: 'checkbox',
+      defaultValue: true,
+      admin: {
+        description: 'Fail the step when the response status is 4xx or 5xx. Turn off to let the step succeed and test the status in a condition of a later step.'
+      }
+    },
+    {
       name: 'retries',
       type: 'number',
       defaultValue: 0,
       min: 0,
       max: 5,
       admin: {
-        description: 'Number of retry attempts on failure (max: 5)'
+        description: 'Number of times the request is sent again within one attempt of the step, after a network error, a timeout or (with "fail on error status") a 408, 429 or 5xx response (max: 5)'
       }
     },
     {
