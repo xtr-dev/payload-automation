@@ -24,15 +24,27 @@ const failingTask: TaskConfig<string> = {
   handler: () => Promise.resolve({ errorMessage: 'step exploded', state: 'failed' }),
 }
 
-/** Creates a workflow with one manual trigger and one step of `stepType`. */
+/**
+ * Creates a workflow with one step of `stepType` and one manual trigger per
+ * entry of `conditions` (`undefined` for a trigger without a condition).
+ */
 const createManualWorkflow = async (
   payload: Payload,
-  { enabled = true, stepType = noopTask.slug }: { enabled?: boolean; stepType?: string } = {},
+  {
+    conditions = [undefined],
+    enabled = true,
+    stepType = noopTask.slug,
+  }: { conditions?: Array<string | undefined>; enabled?: boolean; stepType?: string } = {},
 ): Promise<string> => {
-  const trigger = await payload.create({
-    collection: 'automation-triggers',
-    data: { name: 'manual', type: 'manual' },
-  })
+  const triggers = []
+  for (const condition of conditions) {
+    triggers.push(
+      await payload.create({
+        collection: 'automation-triggers',
+        data: { name: 'manual', type: 'manual', condition },
+      }),
+    )
+  }
   const step = await payload.create({
     collection: 'automation-steps',
     data: { name: 'only', type: stepType },
@@ -43,7 +55,7 @@ const createManualWorkflow = async (
       name: 'manual workflow',
       slug: `manual-${uniqueId()}`,
       enabled,
-      triggers: [trigger.id],
+      triggers: triggers.map((trigger) => trigger.id),
       steps: [{ step: step.id, slug: 'only', stepName: 'only', errorHandling: 'stop' }],
     },
   })
@@ -98,6 +110,54 @@ describe('triggerWorkflowById', () => {
     expect(result.runId).toBe(String(runs[0].id))
     expect(result.error).toContain('step exploded')
     expect(result.workflowName).toBe('manual workflow')
+  })
+
+  // A manual trigger's condition used to be ignored: a workflow whose trigger
+  // said `trigger.data.source = "import"` also ran for other sources.
+  it('does not start the workflow when the trigger condition is false, and says so', async () => {
+    const workflowId = await createManualWorkflow(payload, { conditions: ['trigger.data.source = "import"'] })
+
+    const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'other' })
+
+    expect(result).toEqual({ runId: '', status: 'skipped', workflowId, workflowName: 'manual workflow' })
+    expect(await allRuns(payload)).toHaveLength(0)
+  })
+
+  it('starts the workflow when the trigger condition is true', async () => {
+    const workflowId = await createManualWorkflow(payload, { conditions: ['trigger.data.source = "import"'] })
+
+    const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'import' })
+
+    const runs = await allRuns(payload)
+    expect(runs).toHaveLength(1)
+    expect(result).toMatchObject({ runId: String(runs[0].id), status: 'triggered' })
+  })
+
+  it('counts a condition that cannot be evaluated as false', async () => {
+    const workflowId = await createManualWorkflow(payload, { conditions: ['trigger.data.source = ('] })
+
+    const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'import' })
+
+    expect(result.status).toBe('skipped')
+    expect(await allRuns(payload)).toHaveLength(0)
+  })
+
+  it('fires the first of several manual triggers whose condition is true', async () => {
+    const workflowId = await createManualWorkflow(payload, {
+      conditions: ['trigger.data.source = "import"', 'trigger.data.source = "export"'],
+    })
+    const workflow = await payload.findByID({ collection: 'workflows', id: workflowId, depth: 0 })
+    const [, exportTrigger] = workflow.triggers as Array<number | string>
+
+    const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'export' })
+
+    expect(result.status).toBe('triggered')
+    const runs = await allRuns(payload)
+    expect(runs).toHaveLength(1)
+    expect(String(runs[0].firedTrigger)).toBe(String(exportTrigger))
+
+    expect((await triggerWorkflowById(payload, workflowId, 'manual', { source: 'neither' })).status).toBe('skipped')
+    expect(await allRuns(payload)).toHaveLength(1)
   })
 
   it('refuses a disabled workflow without creating a run', async () => {
@@ -158,5 +218,35 @@ describe('triggerCustomWorkflow', () => {
     expect(results[0].status).toBe('triggered')
     const runs = await allRuns(payload)
     expect(runs).toHaveLength(1)
+  })
+
+  it('reports a workflow whose trigger condition is false as skipped and starts the others', async () => {
+    const importId = await createManualWorkflow(payload, { conditions: ['trigger.data.source = "import"'] })
+    const exportId = await createManualWorkflow(payload, { conditions: ['trigger.data.source = "export"'] })
+    const alwaysId = await createManualWorkflow(payload)
+
+    const results = await triggerCustomWorkflow(payload, { data: { source: 'import' } })
+
+    const statusOf = (workflowId: string) => results.find((result) => result.workflowId === workflowId)?.status
+    expect(results).toHaveLength(3)
+    expect(statusOf(importId)).toBe('triggered')
+    expect(statusOf(exportId)).toBe('skipped')
+    expect(statusOf(alwaysId)).toBe('triggered')
+    expect(results.find((result) => result.workflowId === exportId)?.runId).toBe('')
+    const runs = await allRuns(payload)
+    expect(runs).toHaveLength(2)
+    // The run records which trigger document fired.
+    expect(runs.every((run) => Boolean(run.firedTrigger))).toBe(true)
+  })
+
+  it('lets the condition read the user the call names', async () => {
+    const workflowId = await createManualWorkflow(payload, { conditions: ['trigger.user.email = "ops@example.com"'] })
+
+    const refused = await triggerCustomWorkflow(payload, { user: { email: 'someone@example.com' } })
+    const accepted = await triggerCustomWorkflow(payload, { user: { email: 'ops@example.com' } })
+
+    expect(refused).toMatchObject([{ status: 'skipped', workflowId }])
+    expect(accepted).toMatchObject([{ status: 'triggered', workflowId }])
+    expect(await allRuns(payload)).toHaveLength(1)
   })
 })

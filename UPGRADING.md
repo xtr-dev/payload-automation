@@ -8,6 +8,38 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 ## Unreleased (after 0.9.0)
 
+### A step input expression that fails now fails the step
+
+**Breaking.** A step input wrapped in `{{ }}` whose expression did not parse, failed while it ran, or took longer than 5 seconds used to be handed to the step as its own text, braces included: the step ran with it (an email sent to the address `{{trigger.doc.email}}`) and the run was stored as `completed`. The step now fails before its task runs, with the error `The expression in input "<path>" could not be evaluated: <reason>`. Its retry policy does not apply; the workflow's `errorHandling` does, so under `stop` (the default) and `retry` the run ends as `failed`.
+
+An expression that evaluates to nothing (a field that is not there) is not a failure, as before: the key is left out.
+
+What to change:
+
+- Look through stored runs for step inputs that still hold `{{`: those are the expressions that failed silently, and their workflows will now fail at that step. Fix the expression.
+- Text that starts with `{{` and ends with `}}` but is meant literally, such as a template for another system (`{{name}}, welcome to {{site}}`), now counts as one expression and fails. Write it as a JSONata string: `{{"{{name}}, welcome to {{site}}"}}`. Text that only starts with `{{`, or has `{{ }}` somewhere inside, is passed through as before.
+
+### `triggerWorkflowById` and `triggerCustomWorkflow` evaluate the trigger's condition
+
+**Breaking.** A manual trigger's `condition` was ignored by both functions, so a workflow whose trigger said `trigger.data.source = "import"` also ran for any other data. The condition is now evaluated the way it is for hook, webhook and scheduled triggers, against `trigger.data` (the data you pass), `trigger.type`, `trigger.triggeredAt` and, for `triggerCustomWorkflow`, `trigger.user`. A condition that cannot be evaluated counts as false.
+
+When the condition is false the workflow is not started and nothing is stored. The result says so:
+
+```typescript
+const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'other' })
+// { status: 'skipped', runId: '', workflowId, workflowName }
+```
+
+`triggerCustomWorkflow` returns such a result for each workflow it skipped, next to the results of the ones it started. A call inside an open transaction evaluates the condition right away, so a skipped result is never a deferred one.
+
+What to change:
+
+- `TriggerResult['status']` has a third value, `'skipped'`. Code that treats every status other than `'failed'` as "a run exists" must handle it; a skipped result has an empty `runId`. TypeScript reports a `switch` over the status that is meant to be exhaustive.
+- Trigger documents of type `manual` that have a condition: until now it had no effect. Check that it says what you want, or clear it. Find them with `payload.find({ collection: 'automation-triggers', where: { and: [{ type: { equals: 'manual' } }, { condition: { exists: true } }] } })`.
+- Runs started by `triggerCustomWorkflow` now record the trigger document that fired (`firedTrigger`), as those of `triggerWorkflowById` already did.
+
+No schema change.
+
 ### `PAYLOAD_AUTOMATION_LOG_LEVEL` now sets the level of the plugin's log lines
 
 The variable had no effect on what the plugin logged through Payload's logger: every line followed the level of Payload's logger, which is `info` unless you changed it. It now does what the README says, for every way a workflow starts, hooks and webhooks included.

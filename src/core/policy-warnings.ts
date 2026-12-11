@@ -2,6 +2,7 @@ import type { Payload } from 'payload'
 
 import jsonata from 'jsonata'
 
+import { stepInputExpression } from './expression-engine.js'
 import { type EntityKind, findRemovedField, type PolicyPlans } from './field-policy.js'
 
 /**
@@ -83,12 +84,13 @@ export const extractPaths = (expression: string): string[][] => {
 
 /**
  * The expressions in a step's input config: every string that the engine
- * evaluates, which is one that starts with `{{`, at any depth.
+ * evaluates (see `stepInputExpression`), at any depth.
  */
 export const collectExpressions = (config: unknown, found: string[] = []): string[] => {
   if (typeof config === 'string') {
-    if (config.startsWith('{{')) {
-      found.push(config.trim().slice(2, -2))
+    const expression = stepInputExpression(config)
+    if (expression !== undefined) {
+      found.push(expression)
     }
   } else if (Array.isArray(config)) {
     for (const item of config) {

@@ -432,8 +432,7 @@ export class WorkflowExecutor {
    * display name. Slug is the stable identifier everywhere else in the plugin —
    * dependencies resolve by slug in resolveExecutionOrder — but output references
    * used to be keyed by name only, so `{{steps.<slug>.output}}` silently resolved
-   * to nothing (the engine returns the unevaluated `{{...}}` string as a literal
-   * on failure) while `dependencies: ['<slug>']` worked. The name stays as a key
+   * to nothing while `dependencies: ['<slug>']` worked. The name stays as a key
    * so workflows written against it keep resolving.
    */
   private setStepContext(
@@ -682,8 +681,28 @@ export class WorkflowExecutor {
       }
     }
 
-    // Resolve input using JSONata expressions
-    const rawInput = await this.resolveStepInput(step.config, this.stepInputContext(context))
+    // Resolve input using JSONata expressions. An expression that fails
+    // fails the step before its first attempt: the step must not run with
+    // the unevaluated `{{ }}` text as its input. There is no input to
+    // record, and the retry policy does not apply, because the same
+    // expression on the same context fails the same way again.
+    let rawInput: Record<string, unknown>
+    try {
+      rawInput = await this.resolveStepInput(step.config, this.stepInputContext(context))
+    } catch (error) {
+      if (run.closed) {
+        return result
+      }
+      const errorMessage = describeError(error)
+      result.status = 'failed'
+      result.error = errorMessage
+      result.lastError = errorMessage
+      result.completedAt = new Date().toISOString()
+      result.duration = new Date(result.completedAt).getTime() - new Date(result.startedAt!).getTime()
+      this.setStepContext(context, step, { state: 'failed', error: errorMessage })
+      this.logger.error({ stepName: step.stepName, error: errorMessage }, 'Step input could not be resolved')
+      return result
+    }
     // The copy the step's handler works with: the input with the
     // secret-named values the author wrote into the step's configuration
     // (see `sanitizeStepData`) and with its credentials.
@@ -973,24 +992,15 @@ export class WorkflowExecutor {
   }
 
   /**
-   * Resolve step input using JSONata expressions
+   * Resolve a step's input: evaluate the expressions in its configuration.
+   * Throws a `StepInputExpressionError` when one of them fails or exceeds
+   * the time limit; `executeStep` records that as a failed step.
    */
   private async resolveStepInput(
     config: Record<string, unknown>,
     context: ExecutionContext
   ): Promise<Record<string, unknown>> {
-    try {
-      return await resolveInput(config, context as ExpressionContext, {
-        timeout: 5000,
-        debug: this.config.debug,
-        logger: this.logger
-      })
-    } catch (error) {
-      this.logger.warn({
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }, 'Failed to resolve step input, using raw config')
-      return config
-    }
+    return await resolveInput(config, context as ExpressionContext, { timeout: 5000 })
   }
 
   /**
