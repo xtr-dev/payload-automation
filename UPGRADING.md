@@ -8,6 +8,14 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 ## Unreleased (after 0.9.0)
 
+### A trigger or step that a workflow uses cannot be deleted
+
+**Breaking for users and API clients that delete such documents.** Deleting a document of `automation-triggers` or `automation-steps` that a workflow still uses is refused with status 409 and a message that names the workflows: `This step cannot be deleted: it is used by the workflow "Order mails". Remove it from that workflow first (also from an unpublished draft).` Until now the delete went through, and the workflow could no longer start (a missing step) or never fired again (a missing trigger).
+
+What to do: take the document out of the workflow, save, then delete it. An unpublished draft of a workflow counts as using the document; older versions in its history do not.
+
+The rule holds wherever access control applies: the admin panel, REST, GraphQL, and Local API calls with `overrideAccess: false`. A bulk delete refuses the used documents and deletes the others. Local API calls without access control (`overrideAccess: true`, the default) are not affected, so scripts and the seeder work as before. No schema change.
+
 ### `runId` is an empty string whenever no run exists
 
 **Breaking for code that compares `runId` with `'failed'`.** `triggerCustomWorkflow` returned `runId: 'failed'` for a workflow that failed before its run was created (a step document that is gone, a request whose transaction has ended). That result now has `runId: ''`, like a deferred and a skipped result. Test `status === 'failed'` for the failure and `runId !== ''` for "a run exists". `triggerWorkflowById` throws in those cases and is unchanged.

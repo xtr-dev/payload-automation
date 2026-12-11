@@ -77,7 +77,7 @@ A workflow's steps and triggers are separate documents that other workflows can 
 
 Trigger and step documents used only by `trigger-user` workflows, or by no workflow, are not restricted beyond the collection's access control.
 
-**Deleting is not guarded.** Anyone who may delete in `automation-triggers` or `automation-steps` can delete a document that a `system` or `author` workflow of someone else uses (only documents used by a read-only workflow are locked). A deleted trigger stops the workflow from firing; a deleted step document makes the workflow fail when it is triggered.
+**Deleting a document in use is refused.** A trigger or step document that a workflow references, in its stored version or in an unpublished draft, cannot be deleted through the admin panel, REST, GraphQL or a Local API call with `overrideAccess: false`: the request fails with status 409 and a message that names the workflows. Take the document out of those workflows first. Trusted code (the Local API with its default `overrideAccess: true`) can still delete it; a deleted trigger stops the workflow from firing, and a deleted step document makes the workflow fail when it is triggered.
 
 ## The trigger document
 
