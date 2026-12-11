@@ -6,6 +6,7 @@ import { select as selectValidator } from 'payload/shared'
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
 import { adminUserAccess, resolveCollectionAccess } from './access.js'
+import { withInUseDeleteGuard } from './in-use-delete-guard.js'
 import { createSharedDefinitionGuard } from './run-as-fields.js'
 import { USERLESS_TRIGGER_TYPES } from '../core/run-as.js'
 import { allGlobalHooks, collectionHookOptions } from '../triggers/hook-options.js'
@@ -312,7 +313,7 @@ export const createTriggersCollection = <T extends string>(
         defaultValue: 0,
       },
     ],
-    hooks: {
+    hooks: withInUseDeleteGuard({
       beforeChange: [
         // Validate required fields based on type
         ({ data, operation, originalDoc }) => {
@@ -416,6 +417,10 @@ export const createTriggersCollection = <T extends string>(
           return data
         },
       ],
-    },
+    }, {
+      kind: 'trigger',
+      usedBy: (id) => ({ triggers: { contains: id } }),
+      usedByVersion: (id) => ({ 'version.triggers': { contains: id } }),
+    }),
   }
 }

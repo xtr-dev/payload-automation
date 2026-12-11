@@ -3,6 +3,7 @@ import type { CollectionConfig } from 'payload'
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
 import { adminUserAccess, resolveCollectionAccess } from './access.js'
+import { withInUseDeleteGuard } from './in-use-delete-guard.js'
 import { createSharedDefinitionGuard } from './run-as-fields.js'
 
 import { refuseIfReferencedByReadOnlyWorkflow } from '../utils/readonly-access.js'
@@ -199,16 +200,23 @@ export const createStepsCollection = (
         defaultValue: 0,
       },
     ],
-    hooks: {
-      beforeChange: [
-        // Validate that type is selected
-        ({ data, operation }) => {
-          if ((operation === 'create' || operation === 'update') && !data?.type) {
-            throw new Error('Step type is required')
+    hooks: withInUseDeleteGuard(
+      {
+        beforeChange: [
+          // Validate that type is selected
+          ({ data, operation }) => {
+            if ((operation === 'create' || operation === 'update') && !data?.type) {
+              throw new Error('Step type is required')
+            }
+            return data
           }
-          return data
-        }
-      ],
-    },
+        ],
+      },
+      {
+        kind: 'step',
+        usedBy: (id) => ({ 'steps.step': { equals: id } }),
+        usedByVersion: (id) => ({ 'version.steps.step': { equals: id } }),
+      }
+    ),
   }
 }
