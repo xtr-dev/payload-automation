@@ -117,9 +117,9 @@ type SeedWorkflow = {
 }
 ```
 
-The retry and timeout settings work as described in the README's [Retries and Timeout](../README.md#retries-and-timeout) section. `discardRunWhen` is described under [Keeping Idle Runs Out of the History](../README.md#keeping-idle-runs-out-of-the-history).
+The retry and timeout settings work as described in [retries-and-timeout.md](./retries-and-timeout.md). `discardRunWhen` is described under [Keeping idle runs out of the history](./runs.md#keeping-idle-runs-out-of-the-history).
 
-`runAs` is described under [Run As](../README.md#run-as). A seeded workflow runs as `system` unless it declares `'trigger-user'`, which makes its steps act with the access of the user whose request fired the trigger. `'author'` is not available: a seeded workflow is saved by the plugin, so it has no author, and the definition is rejected with a `Failed to seed workflow` error. `'trigger-user'` together with a scheduled or webhook trigger is rejected the same way.
+`runAs` is described in [run-as.md](./run-as.md). A seeded workflow runs as `system` unless it declares `'trigger-user'`, which makes its steps act with the access of the user whose request fired the trigger. `'author'` is not available: a seeded workflow is saved by the plugin, so it has no author, and the definition is rejected with a `Failed to seed workflow` error. `'trigger-user'` together with a scheduled or webhook trigger is rejected the same way.
 
 Trigger `parameters` by type:
 
@@ -131,7 +131,7 @@ Trigger `parameters` by type:
 | `webhook` | `webhookPath`, `webhookSecret` |
 | `manual` | none |
 
-The collections and globals a trigger listens to must also be listed in `collectionTriggers` / `globalTriggers`, or the hook is never registered.
+The collection or global a trigger listens to must be listed in the plugin options `collectionTriggers` / `globalTriggers`. A slug that is not listed there fails the seed with `Failed to seed workflow` and a validation error on `collectionSlug` or `globalSlug`. A hook that is not registered for a listed slug is accepted, but the trigger never fires.
 
 Step `input` values follow the README's [expression rules](../README.md#expressions): a string is evaluated only when the whole value is wrapped in `{{ }}`, and step outputs are referenced by slug (backtick-quoted when it contains a hyphen).
 
