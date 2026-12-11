@@ -276,8 +276,8 @@ const isLiteralObject = (value: unknown): value is Record<string, unknown> => {
  * Whether a cleaned step input still holds a key from AUTH_SECRET_KEYS, at
  * any depth. After cleaning that is only the case for keys the step's own
  * configuration spells out, so it tells whether the step's handler needs
- * another input than the one that is stored. The value is a tree: cleaning
- * copies every object it visits.
+ * another input than the one that is stored. An object is looked at once,
+ * so an input that contains itself does not keep the search going.
  */
 const containsAuthSecretKey = (value: unknown, seen = new WeakSet<object>()): boolean => {
   if (value === null || typeof value !== 'object' || seen.has(value)) {
