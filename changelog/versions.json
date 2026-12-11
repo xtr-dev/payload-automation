@@ -3,6 +3,142 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-11",
+      "commit": "e235a02",
+      "breaking": true,
+      "groups": {
+        "breaking": [
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "HTTP step fails on 4xx/5xx, refuses internal addresses, and runs store placeholders for credentials (#93)",
+            "commit": "d1390b6",
+            "hash": "d1390b659dd16b1e329bcaad17f7edf8964049a3",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "features": [
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "HTTP step fails on 4xx/5xx, refuses internal addresses, and runs store placeholders for credentials (#93)",
+            "commit": "d1390b6",
+            "hash": "d1390b659dd16b1e329bcaad17f7edf8964049a3",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "use @xtr-dev/payload-tx for transaction handling and warn at startup when the database has no transactions (#90)",
+            "commit": "0e25fed",
+            "hash": "0e25fed07f70784568555639a1b960218e5be48a",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "fixes": [
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "register step types in any jobs config, pass authored secret-named inputs to steps, record why an HTTP step failed (#92)",
+            "commit": "833c325",
+            "hash": "833c325a9a7c2bd5de49fd62087c70b5af618888",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "other": [
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "name the 0.9.0 section in the upgrade guide (#96)",
+            "commit": "e235a02",
+            "hash": "e235a02e88b7f6d1e3d7ea5cbf4b01ec941ece6e",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "chore",
+            "scope": "deps",
+            "description": "require @xtr-dev/payload-tx ^0.2.0 (#94)",
+            "commit": "68a0a89",
+            "hash": "68a0a89ec40d489656c9028a3e1f12febd732fa9",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "say that steps run in parallel, explain the from-code arguments, and close the other stops of the README review (#95)",
+            "commit": "c2d7230",
+            "hash": "c2d7230622d1b95acc7b02cf6ecffc9869292970",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "rewrite the README around a working quick start, move reference detail to docs/ and UPGRADING.md (#91)",
+            "commit": "86d3fde",
+            "hash": "86d3fde357c1e0fb40f21e38703c0a02a61573bb",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.8.0",
       "date": "2026-12-11",
       "commit": "ee38978",
@@ -1168,192 +1304,6 @@
             "description": "capture step outputs when Payload deletes completed jobs (#52)",
             "commit": "454ba26",
             "hash": "454ba2603c39d85db799b13ab7b40353daa6fedb",
-            "author": "Bas",
-            "breaking": false,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Opus 5.5 <noreply@anthropic.com>"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "version": "0.1.0",
-      "date": "2026-11-25",
-      "commit": "08c6f3f",
-      "breaking": true,
-      "groups": {
-        "breaking": [
-          {
-            "type": "fix",
-            "scope": "types",
-            "description": "re-export the runtime trigger and execution types from the main entry (#35)",
-            "commit": "5f79d29",
-            "hash": "5f79d29624aae3b5381ec986dbbf0a664186b3fa",
-            "author": "Bas",
-            "breaking": true,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "alioth.1a05 <alioth.1a05@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Opus 5.5 <noreply@anthropic.com>"
-              }
-            ]
-          }
-        ],
-        "features": [
-          {
-            "type": "feat",
-            "scope": "triggers",
-            "description": "serve webhook triggers through an authenticated endpoint (#15)",
-            "commit": "08c6f3f",
-            "hash": "08c6f3f1255391adf2d604921101b7a290e4bcba",
-            "author": "XTR Bas",
-            "breaking": false,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "lyra.6c42 <lyra.6c42@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Fable 5 <noreply@anthropic.com>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "carina.da2b <carina.da2b@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "asterope.4095 <asterope.4095@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "proteus.716e <proteus.716e@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "eltanin.c7fb <eltanin.c7fb@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "pixelfalcon.8c00 <pixelfalcon.8c00@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "snazzyllama.6ab4 <snazzyllama.6ab4@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "turbobacon.d3c1 <turbobacon.d3c1@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "segfault171.08ae <segfault171.08ae@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "ninjapotato714.1ee4 <ninjapotato714.1ee4@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "Bas van den Aakster <bvdaakster@gmail.com>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "bvdaakster <bvdaakster@users.noreply.github.com>"
-              }
-            ]
-          }
-        ],
-        "fixes": [
-          {
-            "type": "security",
-            "scope": "access",
-            "description": "restrict automation collections to users who can access /admin (#24)",
-            "commit": "53cf369",
-            "hash": "53cf36920473cbe9da4e4205031fc3d8b732f675",
-            "author": "Bas",
-            "breaking": false,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "turbobacon.d3c1 <turbobacon.d3c1@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Haiku 4.5 <noreply@anthropic.com>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "segfault171.08ae <segfault171.08ae@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "ninjapotato714.1ee4 <ninjapotato714.1ee4@agents.wandel.local>"
-              }
-            ]
-          },
-          {
-            "type": "fix",
-            "scope": "types",
-            "description": "re-export the runtime trigger and execution types from the main entry (#35)",
-            "commit": "5f79d29",
-            "hash": "5f79d29624aae3b5381ec986dbbf0a664186b3fa",
-            "author": "Bas",
-            "breaking": true,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "alioth.1a05 <alioth.1a05@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Opus 5.5 <noreply@anthropic.com>"
-              }
-            ]
-          },
-          {
-            "type": "security",
-            "scope": "triggers",
-            "description": "keep the live PayloadRequest out of the JSONata trigger context (#14)",
-            "commit": "2fe4e90",
-            "hash": "2fe4e905e27f0c60b3f229ebb2642a8bd70ff232",
-            "author": "XTR Bas",
-            "breaking": false,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "angrytomato804.3baf <angrytomato804.3baf@agents.wandel.local>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Sonnet 5 <noreply@anthropic.com>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "Bas <30904649+bvdaakster@users.noreply.github.com>"
-              },
-              {
-                "title": "Co-authored-by",
-                "text": "Bas van den Aakster <bvdaakster@gmail.com>"
-              }
-            ]
-          }
-        ],
-        "other": [
-          {
-            "type": "ci",
-            "scope": null,
-            "description": "release through the shared workflow with xtr-dev/changelog (#51)",
-            "commit": "3555cf1",
-            "hash": "3555cf146c09c9a3654bcade5e087998a70c8ded",
             "author": "Bas",
             "breaking": false,
             "notes": [

@@ -2,6 +2,23 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.9.0](https://github.com/xtr-dev/payload-automation/compare/v0.8.0...v0.9.0) - 2026-12-11
+
+### Breaking
+- HTTP step fails on 4xx/5xx, refuses internal addresses, and runs store placeholders for credentials ([#93](https://github.com/xtr-dev/payload-automation/issues/93)) ([d1390b6](https://github.com/xtr-dev/payload-automation/commit/d1390b659dd16b1e329bcaad17f7edf8964049a3))
+
+### Features
+- use @xtr-dev/payload-tx for transaction handling and warn at startup when the database has no transactions ([#90](https://github.com/xtr-dev/payload-automation/issues/90)) ([0e25fed](https://github.com/xtr-dev/payload-automation/commit/0e25fed07f70784568555639a1b960218e5be48a))
+
+### Fixes
+- register step types in any jobs config, pass authored secret-named inputs to steps, record why an HTTP step failed ([#92](https://github.com/xtr-dev/payload-automation/issues/92)) ([833c325](https://github.com/xtr-dev/payload-automation/commit/833c325a9a7c2bd5de49fd62087c70b5af618888))
+
+### Other
+- name the 0.9.0 section in the upgrade guide ([#96](https://github.com/xtr-dev/payload-automation/issues/96)) ([e235a02](https://github.com/xtr-dev/payload-automation/commit/e235a02e88b7f6d1e3d7ea5cbf4b01ec941ece6e))
+- **deps:** require @xtr-dev/payload-tx ^0.2.0 ([#94](https://github.com/xtr-dev/payload-automation/issues/94)) ([68a0a89](https://github.com/xtr-dev/payload-automation/commit/68a0a89ec40d489656c9028a3e1f12febd732fa9))
+- say that steps run in parallel, explain the from-code arguments, and close the other stops of the README review ([#95](https://github.com/xtr-dev/payload-automation/issues/95)) ([c2d7230](https://github.com/xtr-dev/payload-automation/commit/c2d7230622d1b95acc7b02cf6ecffc9869292970))
+- rewrite the README around a working quick start, move reference detail to docs/ and UPGRADING.md ([#91](https://github.com/xtr-dev/payload-automation/issues/91)) ([86d3fde](https://github.com/xtr-dev/payload-automation/commit/86d3fde357c1e0fb40f21e38703c0a02a61573bb))
+
 ## [0.8.0](https://github.com/xtr-dev/payload-automation/compare/v0.7.1...v0.8.0) - 2026-12-11
 
 ### Breaking
