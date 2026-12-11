@@ -40,6 +40,7 @@ import {WorkflowsPluginConfig} from "../plugin/config-types.js";
 import { describeError } from '../utils/describe-error.js'
 import { draftWorkflowMessage, isDraftWorkflow } from './workflow-status.js'
 import { cancelledInThisProcess, registerCancellableRun } from './cancel-workflow-run.js'
+import { normalizeDepth, type WorkflowChain, withWorkflowChain } from './loop-guard.js'
 
 /**
  * Type for workflow data from the refactored collection
@@ -174,6 +175,11 @@ interface RunState {
    * and is noticed at its next write instead (see `writeUnlessCancelled`).
    */
   cancelled: boolean
+  /**
+   * What every step's request says about this run, so that a workflow
+   * started by a step's write knows where it comes from (see loop-guard.ts).
+   */
+  chain: WorkflowChain
   /**
    * True once the run's outcome is final while steps may still be in flight:
    * it timed out, or a step failed and the run stopped. A step that finishes
@@ -390,6 +396,13 @@ export interface ExecuteOptions {
    * returns a finished run instead of one stuck in `pending`.
    */
   inline?: boolean
+
+  /**
+   * How many workflow runs led to this one (see `WorkflowChain.depth`).
+   * The trigger hook passes what `decideWorkflowStart` returned. Defaults to
+   * 0: a run that no step started.
+   */
+  depth?: number
 
   /** Message of the run's first log entry. Defaults to "Workflow execution started". */
   startMessage?: string
@@ -1585,7 +1598,9 @@ export class WorkflowExecutor {
     if (queued) {
       const queue = this.config.execution?.queue
       await this.payload.jobs.queue({
-        input: { workflowRunId: String(workflowRun.id) },
+        // The depth is stored with the job because the request that knows it
+        // is gone by the time a job runner executes the run.
+        input: { depth: normalizeDepth(options.depth), workflowRunId: String(workflowRun.id) },
         ...(queue ? { queue } : {}),
         req,
         task: WORKFLOW_RUN_TASK_SLUG,
@@ -1606,6 +1621,7 @@ export class WorkflowExecutor {
       resolvedSteps,
       firedTrigger?.id,
       {
+        depth: normalizeDepth(options.depth),
         keepRun: options.keepRun,
         onRunDiscarded: options.onRunDiscarded,
         reuseSucceededSteps: this.reusableUnder(runAs, options),
@@ -1673,7 +1689,7 @@ export class WorkflowExecutor {
    * now and with the user loaded now: the run only stored who triggered it,
    * never what that user was allowed to do.
    */
-  async executeQueuedRun(workflowRunId: number | string, req: PayloadRequest): Promise<void> {
+  async executeQueuedRun(workflowRunId: number | string, req: PayloadRequest, depth = 0): Promise<void> {
     req = await this.requestForRun(req)
 
     const workflowRun = await this.payload.findByID({
@@ -1792,6 +1808,7 @@ export class WorkflowExecutor {
 
     await this.runSteps(workflow, context, req, startedRun, resolvedSteps, firedTriggerId, {
       canDefer: true,
+      depth: normalizeDepth(depth),
       resumeFrom: resuming ? storedResults : undefined,
       runAs,
       startedAt
@@ -1888,6 +1905,7 @@ export class WorkflowExecutor {
     firedTriggerId: number | string | undefined,
     options: {
       canDefer?: boolean
+      depth: number
       keepRun?: boolean
       onRunDiscarded?: (workflowRunId: number | string) => void
       resumeFrom?: PreviousStepResult[]
@@ -1914,6 +1932,7 @@ export class WorkflowExecutor {
       abort: new AbortController(),
       canDefer: options.canDefer === true,
       cancelled: cancelledInThisProcess(this.payload, workflowRun.id) !== undefined,
+      chain: { depth: options.depth, workflowId: workflow.id, workflowName: workflow.name },
       closed: false,
       inFlight: new Map(),
       logs: [],
@@ -2076,7 +2095,19 @@ export class WorkflowExecutor {
             // commands that reach it concurrently on one transaction, and on
             // every database a step's bookkeeping would be committed or
             // rolled back together with that of another step.
-            result = await this.executeStep(workflow, step, context, withoutTransaction(req), jobMeta, run, resume)
+            //
+            // The request also names this run in its context, which is how a
+            // workflow started by the step's writes is recognised as started
+            // by this run (see loop-guard.ts).
+            result = await this.executeStep(
+              workflow,
+              step,
+              context,
+              withWorkflowChain(withoutTransaction(req), run.chain),
+              jobMeta,
+              run,
+              resume
+            )
           } catch (error) {
             // executeStep reports failed attempts in its result; this is an
             // error outside an attempt (e.g. while resolving the input).
@@ -2785,7 +2816,7 @@ export class WorkflowExecutor {
 
     const queue = this.config.execution?.queue
     await this.payload.jobs.queue({
-      input: { workflowRunId: String(workflowRun.id) },
+      input: { depth: run.chain.depth, workflowRunId: String(workflowRun.id) },
       ...(queue ? { queue } : {}),
       req,
       task: WORKFLOW_RUN_TASK_SLUG,

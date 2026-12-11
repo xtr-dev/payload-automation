@@ -4,6 +4,7 @@ import { deferUntilCommitted } from '@xtr-dev/payload-tx'
 
 import { getPluginConfig } from '../plugin/get-plugin-config.js'
 import { getPluginLogger } from '../plugin/logger.js'
+import { decideWorkflowStart } from './loop-guard.js'
 import { transactionEndedMessage } from './transaction-ended.js'
 import { type ExecutionContext, type PayloadWorkflow, WorkflowExecutor } from './workflow-executor.js'
 import { draftWorkflowMessage, isDraftWorkflow } from './workflow-status.js'
@@ -88,8 +89,14 @@ export interface TriggerResult {
    *   this call's data, or could not be evaluated, which counts as false. A
    *   workflow with several trigger documents of the type that was fired is
    *   skipped only when none of them lets it start.
+   * - `'loop-self'`: the call was made with the `req` of a step of this same
+   *   workflow, and a workflow is not started by its own steps (plugin
+   *   option `loopGuard.allowSelfTrigger`).
+   * - `'loop-depth'`: the call was made with the `req` of a step, and the
+   *   run would be deeper in a chain of workflows starting workflows than
+   *   the plugin option `loopGuard.maxDepth` allows.
    */
-  reason?: 'condition' | 'draft'
+  reason?: 'condition' | 'draft' | 'loop-depth' | 'loop-self'
   /**
    * `'skipped'`: the workflow was not started; `reason` says why. No run was
    * created or stored and `runId` is an empty string.
@@ -327,6 +334,15 @@ export async function triggerCustomWorkflow(
         continue
       }
 
+      // A call made by a step, with the request the step was given, starts
+      // a workflow from inside a run like a step's write does, and is held
+      // to the same limits (see loop-guard.ts).
+      const loopGuard = decideWorkflowStart(payload, getPluginConfig(payload), workflowReq, workflow as PayloadWorkflow, logger)
+      if (!loopGuard.start) {
+        results.push(skippedResult(workflow.id.toString(), workflow.name as string, loopGuard.reason))
+        continue
+      }
+
       const runWorkflow = async (runReq: PayloadRequest): Promise<TriggerResult> => {
         // Set once the run record exists, so a failed run still reports its id.
         let createdRunId: number | string | undefined
@@ -339,6 +355,7 @@ export async function triggerCustomWorkflow(
 
           let discarded = false
           const runId = await executor.execute(workflow as PayloadWorkflow, context, runReq, firedTrigger, {
+            depth: loopGuard.depth,
             onRunCreated: (id) => {
               createdRunId = id
             },
@@ -554,12 +571,21 @@ export async function triggerWorkflowById(
     return skippedResult(workflowIdText, name, 'condition')
   }
 
+  // A call made by a step, with the request the step was given, starts a
+  // workflow from inside a run like a step's write does, and is held to the
+  // same limits (see loop-guard.ts).
+  const loopGuard = decideWorkflowStart(payload, getPluginConfig(payload), workflowReq, workflow as PayloadWorkflow, logger)
+  if (!loopGuard.start) {
+    return skippedResult(workflowIdText, name, loopGuard.reason)
+  }
+
   const runWorkflow = async (runReq: PayloadRequest): Promise<TriggerResult> => {
     // Set once the run record exists, so a failed run still reports its id.
     let createdRunId: number | string | undefined
     try {
       let discarded = false
       const runId = await executor.execute(workflow as PayloadWorkflow, context, runReq, firedTrigger, {
+        depth: loopGuard.depth,
         onRunCreated: (id) => {
           createdRunId = id
         },

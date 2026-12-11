@@ -21,6 +21,13 @@ export const createWorkflowRunTask = (): TaskConfig<string> => ({
       type: 'text',
       required: true,
     },
+    {
+      // How many workflow runs led to this one (see loop-guard.ts). Stored
+      // on the job so the limit on workflows starting workflows also holds
+      // when the runs are executed later by a job runner.
+      name: 'depth',
+      type: 'number',
+    },
   ],
   outputSchema: [
     {
@@ -30,11 +37,11 @@ export const createWorkflowRunTask = (): TaskConfig<string> => ({
   ],
   retries: 0,
   handler: async ({ input, req }) => {
-    const { workflowRunId } = input as { workflowRunId: string }
+    const { depth, workflowRunId } = input as { depth?: null | number; workflowRunId: string }
     const logger = getPluginLogger(req.payload)
     const executor = new WorkflowExecutor(req.payload, logger)
     try {
-      await executor.executeQueuedRun(workflowRunId, req)
+      await executor.executeQueuedRun(workflowRunId, req, depth ?? 0)
       return { output: {} }
     } catch (error) {
       // executeQueuedRun already stored the failure on the run record.

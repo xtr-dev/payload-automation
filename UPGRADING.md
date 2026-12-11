@@ -8,6 +8,33 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 ## Unreleased (after 0.9.0)
 
+### Workflows no longer start themselves, and chains of workflows are limited
+
+**Breaking: a workflow that was meant to start itself, or a chain of workflows more than six runs long, stops early.** Up to 0.9.0 nothing limited this, and the README told you to give a self-triggering workflow a `condition` that turns false.
+
+What changes:
+
+- An operation made by a step never starts the workflow that step belongs to. An `afterChange` workflow on `orders` whose step updates the order now runs once per change, with or without a condition.
+- Workflows started by the steps of other workflows are counted. A run nobody's step started is at depth 0; a workflow that would run at a depth above 5 is not started.
+- A workflow that is left out gets no run. The log has a warning that names it, the workflow whose step would have started it, and the depth.
+
+What to do:
+
+- **You gave triggers a `condition` to stop a loop:** nothing. The condition still works, and is no longer needed for a workflow that only has to be kept from starting itself.
+- **A workflow of yours starts itself on purpose** (it works through a list one document per run, or counts down): set `loopGuard: { allowSelfTrigger: true }`. It then starts itself at most `maxDepth` times in a row, so raise `maxDepth` to the longest chain you expect, or set it to `0` for no limit.
+- **You have a chain of more than six workflows that start each other:** raise `loopGuard.maxDepth`.
+- **You have custom steps that call the Local API:** pass the step's `req` to those calls (`req.payload.update({ ..., req })`, or spread `getRunAs(req).access`). The plugin recognises a step's operation by that request. A call without it is not covered by either rule, as before.
+
+```typescript
+workflowsPlugin({
+  loopGuard: { allowSelfTrigger: true, maxDepth: 20 },
+})
+```
+
+Also new: a step that calls `triggerWorkflowById` or `triggerCustomWorkflow` with its `req` gets `status: 'skipped'` with `reason: 'loop-self'` or `'loop-depth'` when the rules refuse the start. Jobs of the task `automation-workflow-run` have a new optional input `depth`; jobs queued by an earlier version have none and count as depth 0. No schema change: a job's input is stored as JSON.
+
+Details: [Workflows that start workflows](./README.md#workflows-that-start-workflows).
+
 ### A trigger or step that a workflow uses cannot be deleted
 
 **Breaking for users and API clients that delete such documents.** Deleting a document of `automation-triggers` or `automation-steps` that a workflow still uses is refused with status 409 and a message that names the workflows: `This step cannot be deleted: it is used by the workflow "Order mails". Remove it from that workflow first (also from an unpublished draft).` Until now the delete went through, and the workflow could no longer start (a missing step) or never fired again (a missing trigger).
