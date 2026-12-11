@@ -8,7 +8,7 @@
   <a href="https://github.com/xtr-dev/payload-automation/actions/workflows/ci.yml"><img src="https://github.com/xtr-dev/payload-automation/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://payloadcms.com"><img src="https://img.shields.io/npm/dependency-version/@xtr-dev/payload-automation/peer/payload" alt="Payload peer dependency range"></a>
   <a href="https://github.com/xtr-dev/payload-automation/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/@xtr-dev/payload-automation" alt="License"></a>
-  <a href="https://xtr-dev.github.io/payload-plugins/automation/"><img src="https://img.shields.io/badge/docs-xtr--dev.github.io-informational" alt="Documentation"></a>
+  <a href="https://plugins.xtr.dev/automation/"><img src="https://img.shields.io/badge/docs-plugins.xtr.dev-informational" alt="Documentation"></a>
 </p>
 
 Workflow automation for [Payload CMS](https://payloadcms.com) 3. A workflow is a list of triggers (a collection or global hook, a cron schedule, a webhook, a call from your code) and a list of steps (send an email, call an HTTP API, create or change a document, or any Payload task you write). Workflows are stored as documents, so people with access to the admin panel can change them without a deploy, and every execution is stored with its inputs, outputs and errors.
