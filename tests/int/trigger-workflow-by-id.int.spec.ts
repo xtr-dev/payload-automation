@@ -120,7 +120,7 @@ describe('triggerWorkflowById', () => {
 
     const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'other' })
 
-    expect(result).toEqual({ runId: '', status: 'skipped', workflowId, workflowName: 'manual workflow' })
+    expect(result).toEqual({ reason: 'condition', runId: '', status: 'skipped', workflowId, workflowName: 'manual workflow' })
     expect(await allRuns(payload)).toHaveLength(0)
   })
 
