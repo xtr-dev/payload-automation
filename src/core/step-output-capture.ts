@@ -26,9 +26,11 @@ export type StepOutputSlot = {
   captured: boolean
   /**
    * The input the handler is called with instead of the job's stored input.
-   * Set when the step's own configuration holds a value under a key that is
-   * never stored (`password`, `apiKey`, …): the job in `payload-jobs` is
-   * queued without it, and the handler gets it here, from memory.
+   * Set when the input holds values that are not stored: a secret-named key
+   * of the step's own configuration (`password`, `apiKey`, …) or a
+   * credential (a bearer token, an `Authorization` header). The job in
+   * `payload-jobs` is queued with a placeholder in their place, and the
+   * handler gets the real input here, from memory.
    */
   input?: Record<string, unknown>
   output?: Record<string, unknown>
@@ -75,6 +77,17 @@ export const releaseStepOutput = (payload: Payload, jobId: number | string, slot
   if (slots?.get(String(jobId)) === slot) {
     slots.delete(String(jobId))
   }
+}
+
+/**
+ * Whether the task with this slug has a handler wrapped by
+ * {@link withStepOutputCapture}, and so can be handed an input through its
+ * slot. A task with a module-path handler, or one added to the config after
+ * the plugin ran, cannot: it only ever sees the input stored on its job.
+ */
+export const canReceiveStepInput = (payload: Payload, taskSlug: string): boolean => {
+  const handler = payload.config.jobs?.tasks?.find((task) => task.slug === taskSlug)?.handler
+  return typeof handler === 'function' && (handler as unknown as Record<symbol, unknown>)[WRAPPED] === true
 }
 
 /**

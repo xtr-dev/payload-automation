@@ -12,6 +12,53 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 A Payload config with a `jobs` key but no `tasks` array (only `autoRun`, say) used to leave all of the plugin's step types unregistered, and every step failed with `The following field is invalid: Task Slug`. The plugin now adds its tasks to any `jobs` config and keeps your other settings. Nothing to do; a `tasks: []` you added as a workaround can stay or go.
 
+### The HTTP step fails on a 4xx or 5xx response
+
+**Breaking.** A response with status 400 or higher now fails an `http-request-step`, with the status as its error (`HTTP 404 Not Found`). Up to 0.8.0 the step succeeded and the workflow went on. The workflow's `errorHandling` and the step's retry policy now apply to such a response, and the step's own `retries` re-send the request after a 408, 429 or 5xx response (up to 0.8.0 only after network errors).
+
+What to change:
+
+- A workflow that expects error statuses and tests `steps.<slug>.output.status` in a later condition: set `failOnErrorStatus: false` in that step's configuration (the checkbox *Fail on error status* in the admin panel, or the key in `config` / `inputOverrides` and in `seedWorkflows`). Step documents stored before this version have no such key and fail on error statuses.
+- A failed step has no output, so the body of an error response is only available with `failOnErrorStatus: false`.
+- Workflows with `errorHandling: 'stop'` (the default) now end as `failed` where they used to complete. Look for runs that completed with a step output `status` of 400 or higher to find the workflows this affects.
+
+Details: [When the step fails](./docs/http-request-step.md#when-the-step-fails).
+
+### The HTTP step refuses internal addresses
+
+**Breaking for workflows that call services on your own network.** An `http-request-step` no longer connects to loopback, private, link-local and other non-public addresses, whether the URL names them, its host name resolves to them, or a redirect leads to them. The step fails with `Request refused: …`.
+
+What to change: list the internal services your workflows call in the new plugin option.
+
+```typescript
+workflowsPlugin({
+  httpStep: { allowInternalAddresses: ['127.0.0.1', '10.20.0.0/16', 'billing.internal'] },
+})
+```
+
+`allowInternalAddresses: true` restores the behaviour of 0.8.0 for every address. What the check covers and what it does not: [Internal addresses are blocked](./docs/http-request-step.md#internal-addresses-are-blocked).
+
+Also different, because the step now makes its requests with `node:http` instead of `fetch`:
+
+- Error texts: `Network error: connect ECONNREFUSED 203.0.113.7:443` instead of `Network error: fetch failed`.
+- `timeout` applies to each request separately, also to each of the step's `retries`.
+- A URL with credentials (`https://user:password@host/`) is sent with basic authentication; `fetch` refused such a URL.
+- A redirect to another origin is followed without credential headers, including a custom API key header. `fetch` only dropped `Authorization`, `Cookie` and `Proxy-Authorization`.
+- The request carries no `Accept-Language` and `Sec-Fetch-Mode` headers, which `fetch` added.
+
+### Credentials are replaced by `[redacted]` in stored runs
+
+Runs and step jobs used to store the input of every step as resolved, including bearer tokens and `Authorization` headers. They now store the text `[redacted]` in place of `token`, `password` and `headerValue` inside `authentication`, of credential headers inside `headers`, of an `Authorization` key anywhere, and of the password in a URL. This holds for every step type. The request is sent with the real values. No schema change.
+
+What you can notice:
+
+- An expression in a later step that reads a credential from an earlier step's input (`{{steps.login.input.authentication.token}}`) now gets `[redacted]`. Read it from where the earlier step got it instead.
+- Code that reads `stepResults[].input` of a run finds `[redacted]` in those places.
+- Runs stored before this version keep the credentials they hold. Delete those runs, or rotate the credentials, if readers of `workflow-runs` should not have them. When such a run is retried, the inputs it hands to the new run are redacted.
+- A step type whose `handler` is a module path string, or one added to `jobs.tasks` after the plugin, still has the real values on its job in `payload-jobs`; its run shows `[redacted]`.
+
+What is and is not recognised: [Credentials in stored runs](./docs/http-request-step.md#credentials-in-stored-runs).
+
 ### Secret-named values in a step's configuration reach the step
 
 Up to 0.8.0 every key named `password`, `hash`, `salt`, `apiKey`, `apiKeyIndex`, `resetPasswordToken`, `resetPasswordExpiration` or `_verificationToken` was removed from a step's input, including the ones you wrote into the step's configuration. No schema change. What you can notice:
@@ -19,12 +66,12 @@ Up to 0.8.0 every key named `password`, `hash`, `salt`, `apiKey`, `apiKeyIndex`,
 - An HTTP step with `authentication: { type: 'basic', username, password }` now sends the `Authorization` header. Up to 0.8.0 the request went out without it and the step still succeeded. If the endpoint accepted the request anyway, it now gets credentials.
 - A `create-document` or `update-document` step whose `data` has a `password` (or `apiKey`) now writes it. Up to 0.8.0 creating a user this way failed with `The following field is invalid: password`, and an update left the password as it was. Check workflows whose configuration still holds such a key from an earlier attempt: it takes effect now.
 - A custom step gets these keys when its configuration has them, also when the value is an expression (`password: '{{trigger.data.secret}}'`).
-- What is stored does not change: the run's `stepResults[].input` and `context`, the step's job in `payload-jobs`, and `steps.<slug>.input` in later steps' expressions are still without these keys. Inside a value an expression returns (`{{trigger.previousDoc}}`), the keys are still removed before the step gets it. See [Field policy](./docs/field-policy.md#why-a-policy-is-needed).
+- The values are still not stored. Where the run's `stepResults[].input` and `context`, the step's job in `payload-jobs`, and `steps.<slug>.input` in later steps' expressions used to lack the key, they now have it with the text `[redacted]`. Inside a value an expression returns (`{{trigger.previousDoc}}`), the keys are still removed before the step gets it. See [Field policy](./docs/field-policy.md#why-a-policy-is-needed).
 - A task whose `handler` is a module path string, or one added to `jobs.tasks` after the plugin, still gets its input without these keys.
 
 ### A failed HTTP step records its reason
 
-The `error` of a failed `http-request-step` (and of the run) is now the reason, for example `Request timeout after 30000ms` or `Network error: fetch failed`, instead of `Task handler returned a failed state`. Code or conditions that compare the error with the old text need updating. Which requests fail has not changed: a 4xx or 5xx response is still a succeeded step.
+The `error` of a failed `http-request-step` (and of the run) is now the reason, for example `Request timeout after 30000ms` or `Network error: connect ECONNREFUSED 203.0.113.7:443`, instead of `Task handler returned a failed state`. Code or conditions that compare the error with the old text need updating.
 
 ### Transaction handling comes from `@xtr-dev/payload-tx`
 
