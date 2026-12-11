@@ -5,7 +5,7 @@ import { deferUntilCommitted } from '@xtr-dev/payload-tx'
 import { getPluginConfig } from '../plugin/get-plugin-config.js'
 import { getPluginLogger } from '../plugin/logger.js'
 import { transactionEndedMessage } from './transaction-ended.js'
-import { type PayloadWorkflow, WorkflowExecutor } from './workflow-executor.js'
+import { type ExecutionContext, type PayloadWorkflow, WorkflowExecutor } from './workflow-executor.js'
 
 export interface CustomTriggerOptions {
   /**
@@ -73,11 +73,81 @@ export interface TriggerResult {
    */
   discarded?: boolean
   error?: string
+  /**
+   * The id of the run. An empty string when no run exists: on a deferred
+   * result and on a skipped one.
+   */
   runId: number | string
-  status: 'failed' | 'triggered'
+  /**
+   * `'skipped'`: the workflow was not started, because the `condition` of
+   * its trigger document was false for this call's data (or could not be
+   * evaluated, which counts as false). No run was created or stored and
+   * `runId` is an empty string. A workflow with several trigger documents of
+   * the type that was fired is skipped only when none of them lets it start.
+   */
+  status: 'failed' | 'skipped' | 'triggered'
   workflowId: string
   workflowName: string
 }
+
+/** A trigger document as it is populated on a workflow read with `depth` 1 or more. */
+type StoredTrigger = { condition?: null | string; id?: number | string; name?: string; type?: string }
+
+/**
+ * The trigger documents of `workflow` that have the type `triggerType`. A
+ * trigger that is not populated (only its id is known) has no type to
+ * compare and is left out.
+ */
+const triggersOfType = (workflow: Record<string, unknown>, triggerType: string): StoredTrigger[] =>
+  (Array.isArray(workflow.triggers) ? workflow.triggers : []).filter(
+    (trigger): trigger is StoredTrigger =>
+      trigger !== null && typeof trigger === 'object' && (trigger as StoredTrigger).type === triggerType
+  )
+
+/**
+ * Decides which of a workflow's trigger documents a start from code fires,
+ * the way a hook decides it for a hook trigger: a trigger without a
+ * `condition` fires, one with a condition fires when that is true for
+ * `context`. Returns the first trigger that fires, or undefined when none
+ * does, in which case the workflow must not start.
+ *
+ * Like the hook, this first reduces the trigger in `context` to what the
+ * run's user may read (`prepareRunAs`), so a condition cannot act on a value
+ * that user may not see. A condition that fails to evaluate counts as false
+ * (`evaluateCondition` logs it).
+ */
+const selectFiredTrigger = async (
+  executor: WorkflowExecutor,
+  workflow: PayloadWorkflow,
+  candidates: StoredTrigger[],
+  context: ExecutionContext,
+  req: PayloadRequest
+): Promise<StoredTrigger | undefined> => {
+  const unconditional = candidates.find((trigger) => !trigger.condition)
+  if (unconditional) {
+    return unconditional
+  }
+  await executor.prepareRunAs(workflow, context, req)
+  for (const trigger of candidates) {
+    const condition = trigger.condition as string
+    executor.warnAboutRemovedFields(workflow, 'trigger condition', [condition], context)
+    if (await executor.evaluateCondition(condition, context)) {
+      return trigger
+    }
+  }
+  return undefined
+}
+
+/**
+ * What the caller gets back for a workflow whose trigger condition kept it
+ * from starting. There is no run, hence the empty `runId`.
+ */
+const skippedResult = (workflowId: string, workflowName: string): TriggerResult => ({
+  runId: '',
+  status: 'skipped',
+  workflowId,
+  workflowName
+})
 
 /**
  * Whether the plugin records trigger-fired runs as pending and leaves their
@@ -104,8 +174,13 @@ const deferredResult = (
 
 /**
  * Starts every enabled workflow that has a trigger of type **Manual**.
- * Workflows with `enabled: false` are skipped. Resolves to one result per
- * workflow that was started; an empty array when none matched.
+ * Workflows with `enabled: false` are left out. Resolves to one result per
+ * enabled workflow with such a trigger; an empty array when there is none.
+ *
+ * A trigger document's `condition` is evaluated against this call's context
+ * (`trigger.data`, `trigger.type`, `trigger.triggeredAt`, `trigger.user`),
+ * as it is for a hook trigger. A workflow whose condition is false is not
+ * started and its result has `status: 'skipped'` and an empty `runId`.
  *
  * With a `req` that is part of an open database transaction the workflows
  * start after its commit, and every result is a deferred one (see
@@ -186,15 +261,14 @@ export async function triggerCustomWorkflow(
 
     for (const workflow of workflows.docs) {
       // Check if this workflow actually has the custom trigger
-      const triggers = workflow.triggers as Array<{type: string}>
-      const hasMatchingTrigger = triggers?.some(trigger => trigger.type === slug)
+      const candidates = triggersOfType(workflow, slug)
 
-      if (!hasMatchingTrigger) {
+      if (candidates.length === 0) {
         continue
       }
 
       // Create execution context
-      const context = {
+      const context: ExecutionContext = {
         steps: {},
         trigger: {
           type: slug,
@@ -205,6 +279,20 @@ export async function triggerCustomWorkflow(
             email: (user || workflowReq.user)?.email
           } : undefined
         }
+      }
+
+      // Decided now, also when the run itself waits for the caller's
+      // transaction to commit: a hook evaluates its trigger's condition at
+      // the moment it fires, too.
+      const firedTrigger = await selectFiredTrigger(executor, workflow as PayloadWorkflow, candidates, context, workflowReq)
+      if (!firedTrigger) {
+        logger.debug({
+          triggerSlug: slug,
+          workflowId: workflow.id.toString(),
+          workflowName: workflow.name
+        }, 'Workflow skipped due to unmet trigger condition')
+        results.push(skippedResult(workflow.id.toString(), workflow.name as string))
+        continue
       }
 
       const runWorkflow = async (runReq: PayloadRequest): Promise<TriggerResult> => {
@@ -218,7 +306,7 @@ export async function triggerCustomWorkflow(
           }, 'Executing workflow with custom trigger')
 
           let discarded = false
-          const runId = await executor.execute(workflow as PayloadWorkflow, context, runReq, undefined, {
+          const runId = await executor.execute(workflow as PayloadWorkflow, context, runReq, firedTrigger, {
             onRunCreated: (id) => {
               createdRunId = id
             },
@@ -316,6 +404,13 @@ export async function triggerCustomWorkflow(
  * trigger of type `triggerSlug`, or is disabled (`enabled: false`), and when
  * `req` carries a database transaction that has already ended.
  *
+ * A trigger document's `condition` is evaluated against `trigger.data` (the
+ * `data` argument), as it is for a hook trigger. When it is false the
+ * workflow is not started and the call resolves to a result with
+ * `status: 'skipped'` and an empty `runId`; nothing is stored. With several
+ * trigger documents of type `triggerSlug`, the first one that has no
+ * condition or a true one is fired.
+ *
  * Once the `workflow-runs` record exists the call resolves instead of
  * throwing: with `status: 'triggered'` when the run succeeded (or, in queue
  * mode, was queued), or with `status: 'failed'`, the step's `error` and the
@@ -350,10 +445,9 @@ export async function triggerWorkflowById(
     }
 
     // Verify the workflow has the specified custom trigger
-    const triggers = workflow.triggers as Array<{ id?: number | string; type: string }>
-    const firedTrigger = triggers?.find(trigger => trigger?.type === triggerSlug)
+    const candidates = triggersOfType(workflow, triggerSlug)
 
-    if (!firedTrigger) {
+    if (candidates.length === 0) {
       throw new Error(`Workflow ${workflowId} does not have trigger ${triggerSlug}`)
     }
 
@@ -361,7 +455,7 @@ export async function triggerWorkflowById(
       throw new Error(`Workflow ${workflowId} is disabled`)
     }
 
-    return { firedTrigger, workflow }
+    return { candidates, workflow }
   }
 
   let prepared: Awaited<ReturnType<typeof prepare>>
@@ -376,7 +470,7 @@ export async function triggerWorkflowById(
     }, 'Failed to trigger workflow by ID')
     throw error
   }
-  const { firedTrigger, workflow } = prepared
+  const { candidates, workflow } = prepared
 
   // Create a minimal request if not provided
   const workflowReq = req || {
@@ -386,7 +480,7 @@ export async function triggerWorkflowById(
   } as PayloadRequest
 
   // Create execution context
-  const context = {
+  const context: ExecutionContext = {
     steps: {},
     trigger: {
       type: triggerSlug,
@@ -398,6 +492,18 @@ export async function triggerWorkflowById(
   const executor = new WorkflowExecutor(payload, logger)
   const workflowIdText = workflow.id.toString()
   const name = workflow.name as string
+
+  // Decided now, also when the run itself waits for the caller's transaction
+  // to commit: a hook evaluates its trigger's condition at the moment it
+  // fires, too.
+  const firedTrigger = await selectFiredTrigger(executor, workflow as PayloadWorkflow, candidates, context, workflowReq)
+  if (!firedTrigger) {
+    logger.debug({
+      triggerSlug,
+      workflowId
+    }, 'Workflow skipped due to unmet trigger condition')
+    return skippedResult(workflowIdText, name)
+  }
 
   const runWorkflow = async (runReq: PayloadRequest): Promise<TriggerResult> => {
     // Set once the run record exists, so a failed run still reports its id.

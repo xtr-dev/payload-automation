@@ -212,13 +212,14 @@ if (result.status === 'failed') console.error(result.error, result.runId)
 const results = await triggerCustomWorkflow(payload, { data: { source: 'import' } })
 ```
 
-The third argument must be the `type` of one of the workflow's trigger documents, normally `'manual'`; with any other value the call throws. Despite its name, `triggerCustomWorkflow` cannot define trigger types of your own; the five types are fixed. It starts every enabled workflow with a manual trigger (at most 100). Neither function evaluates the trigger document's `condition`, so to start only some of those workflows, call `triggerWorkflowById` for each.
+The third argument must be the `type` of one of the workflow's trigger documents, normally `'manual'`; with any other value the call throws. Despite its name, `triggerCustomWorkflow` cannot define trigger types of your own; the five types are fixed. It starts every enabled workflow with a manual trigger (at most 100). Both functions evaluate the trigger document's `condition`, as a hook does, against `trigger.data` (the data you pass), `trigger.type` and `trigger.triggeredAt`; `triggerCustomWorkflow` adds `trigger.user`. A workflow whose condition is false is not started: no run is stored, and its result has `status: 'skipped'`. When a workflow has several trigger documents of that type, it starts if one of them has no condition or a true one.
 
 | Result `status` | Situation | Meaning |
 |---|---|---|
 | `'triggered'` | `execution.mode: 'inline'` | The run has finished without failing: it is `completed` (also when a step failed under `errorHandling: 'continue'`) or was discarded |
 | `'triggered'` | `execution.mode: 'queue'` | A `pending` run and its job are stored. No step has run |
 | `'triggered'` | Inline, called with a `req` inside an open database transaction | The workflow was accepted and starts after the commit. The result has `deferred: true`, an empty `runId` and a `completion` promise |
+| `'skipped'` | Any | The trigger's `condition` was false for this call, or could not be evaluated. Nothing was started or stored; `runId` is an empty string |
 | `'failed'` | Any | A run was created and ended as `failed`; `error` and `runId` say which |
 
 Arguments and errors are in the [function reference](#function-reference).
@@ -234,7 +235,7 @@ A request can carry a transaction that has already ended, for example a `req` ke
 Step inputs and conditions use [JSONata](https://docs.jsonata.org), a query language for JSON.
 
 - **In a step input** (`config`, `inputOverrides`, or `input` in `seedWorkflows`), a string is evaluated only when the **whole** string is wrapped in `{{ }}`. Anything else is passed through as written. Objects and arrays are searched value by value.
-- **A condition** (on a trigger document, on a workflow step, and `discardRunWhen`) is a bare expression without `{{ }}`. A trigger whose condition is false does not start the workflow (hook, webhook and scheduled triggers; a start [from code](#from-code) skips the trigger's condition); a workflow step whose condition is false is recorded as `skipped`.
+- **A condition** (on a trigger document, on a workflow step, and `discardRunWhen`) is a bare expression without `{{ }}`. A trigger whose condition is false does not start the workflow, whichever way the trigger fires (a start [from code](#from-code) reports it as `skipped`); a workflow step whose condition is false is recorded as `skipped`.
 
 ```typescript
 // Input of a step in a workflow triggered by a hook on an example `orders` collection
@@ -259,7 +260,7 @@ Step inputs and conditions use [JSONata](https://docs.jsonata.org), a query lang
 
 A slug with a hyphen must be quoted with backticks, because JSONata reads `-` as minus: `` {{steps.`send-email`.output.messageId}} ``. A step is also available under its step name when that does not collide with a slug; quote a name with spaces the same way. Besides JSONata's own functions, expressions can call `$now()` (ISO time), `$timestamp()` (milliseconds), `$uuid()`, `$default(value, fallback)`, `$coalesce(a, b, ...)`, `$json(string)`, `$stringify(value)`, `$keys(obj)`, `$values(obj)`, `$has(obj, key)`, and `$env(name)`, which returns an environment variable only when its name starts with `PUBLIC_`.
 
-**When an expression fails.** An expression is stopped after 5 seconds. A condition that fails or times out counts as false. A step input expression that fails or times out is not an error: the string is passed to the step unevaluated, `{{ }}` included. One that evaluates to nothing leaves the key out.
+**When an expression fails.** An expression is stopped after 5 seconds. A condition that fails or times out counts as false. A step input expression that does not parse, fails or times out fails its step before the step's task runs: the step is recorded as `failed` with an error that names the input (`The expression in input "body.id" could not be evaluated: …`), the step's retry policy does not apply, and the workflow's `errorHandling` decides what happens to the run. One that evaluates to nothing is not a failure and leaves the key out. To pass text that starts with `{{` and ends with `}}` to a step as written, make it a JSONata string: `{{"{{name}} and {{site}}"}}`.
 
 ## Steps
 
@@ -349,8 +350,8 @@ All from `@xtr-dev/payload-automation/server`. `payload` is the Payload instance
 | Function | Returns | Throws |
 |---|---|---|
 | `workflowsPlugin(options)` | A Payload plugin | When the config is built: a `fieldPolicy` that contradicts itself (a rule with both `allow` and `deny`), or an `httpStep.allowInternalAddresses` entry that is not an address, a range or a host name |
-| `triggerWorkflowById(payload, workflowId, triggerType, data?, req?)`. `triggerType` is the `type` of one of the workflow's trigger documents, normally `'manual'` | `Promise<TriggerResult>`: `{ status: 'triggered' \| 'failed', runId, workflowId, workflowName, error?, discarded?, deferred?, completion? }` | Before a run exists: the workflow is not found, has no trigger of that type, or is disabled; the run cannot be created; `req` carries an ended transaction. A failing step does not throw |
-| `triggerCustomWorkflow(payload, { data?, req?, user?, slug? })`. `slug` is the trigger type to match: one of the five types, default `'manual'`; any other value matches no workflow. `user` (`{ id?, email? }`) is recorded on the run as who triggered it and, when no `req` is passed, is the user a `trigger-user` workflow acts as (an id in the collection `users`) | `Promise<TriggerResult[]>`, one per workflow started; `[]` when none matched. A workflow that could not start has `status: 'failed'` and `runId: 'failed'` | Only when the workflows cannot be looked up |
+| `triggerWorkflowById(payload, workflowId, triggerType, data?, req?)`. `triggerType` is the `type` of one of the workflow's trigger documents, normally `'manual'` | `Promise<TriggerResult>`: `{ status: 'triggered' \| 'skipped' \| 'failed', runId, workflowId, workflowName, error?, discarded?, deferred?, completion? }` | Before a run exists: the workflow is not found, has no trigger of that type, or is disabled; the run cannot be created; `req` carries an ended transaction. A failing step does not throw |
+| `triggerCustomWorkflow(payload, { data?, req?, user?, slug? })`. `slug` is the trigger type to match: one of the five types, default `'manual'`; any other value matches no workflow. `user` (`{ id?, email? }`) is recorded on the run as who triggered it and, when no `req` is passed, is the user a `trigger-user` workflow acts as (an id in the collection `users`) | `Promise<TriggerResult[]>`, one per enabled workflow with such a trigger; `[]` when none matched. A workflow whose trigger condition is false has `status: 'skipped'` and an empty `runId`; one that could not start has `status: 'failed'` and `runId: 'failed'` | Only when the workflows cannot be looked up |
 | `retryWorkflowRun(payload, runId, { resumeFromFailedStep?, req? })` | `Promise` of the new `workflow-runs` document | The run is not found, is `pending` or `running`, or its workflow is gone; `req` carries an ended transaction. A failing step does not throw |
 | `runScheduledTriggers(payload, { now?, req? })`. Fires the scheduled triggers that are due at `now` (default: the current time). The plugin's own job calls it; call it yourself from your own timer when you set `scheduledTriggers: false` | `Promise<ScheduledTriggerResult[]>`: `{ status: 'triggered' \| 'skipped' \| 'failed', triggerId, workflowId, runId?, error? }` | When the trigger documents cannot be read |
 | `findStepResult(stepResults, slug, stepName?)` | The matching entry of a run's `stepResults`, or `undefined` | Never |

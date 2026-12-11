@@ -295,43 +295,87 @@ export async function evaluateCondition(
 }
 
 /**
- * Transform data using a JSONata expression
- * The expression can be a JSONata query or a JSON object with embedded expressions
+ * The JSONata expression in a step input string, or undefined when the
+ * string is not an expression and is passed to the step as written.
+ *
+ * A string is an expression when the whole of it is wrapped in `{{ }}`: it
+ * starts with `{{` and, apart from trailing whitespace, ends with `}}`. Text
+ * that merely starts with braces (`{{name}}, welcome`) is ordinary text, as
+ * is text with an expression somewhere inside it.
+ */
+export const stepInputExpression = (value: string): string | undefined => {
+  if (!value.startsWith('{{')) {
+    return undefined
+  }
+  const trimmed = value.trimEnd()
+  if (trimmed.length < 4 || !trimmed.endsWith('}}')) {
+    return undefined
+  }
+  return trimmed.slice(2, -2)
+}
+
+/**
+ * Thrown when an expression in a step input cannot be evaluated: it does not
+ * parse, it fails while it runs, or it exceeds the time limit. `inputPath`
+ * says where in the step's input the expression sits (`body.customer.id`).
+ *
+ * The message names that place and the reason, not the expression itself:
+ * the message ends up on the stored run, and an expression can spell out a
+ * value (a token joined to a header, say) that the stored input would show
+ * as a placeholder.
+ */
+export class StepInputExpressionError extends Error {
+  constructor(public readonly inputPath: string, reason: string) {
+    super(`The expression in input "${inputPath}" could not be evaluated: ${reason}`)
+    this.name = 'StepInputExpressionError'
+  }
+}
+
+/** The text of whatever an evaluation threw. JSONata throws plain objects with a `message`, not Errors. */
+const reasonOf = (error: unknown): string => {
+  const message = (error as { message?: unknown } | null | undefined)?.message
+  return typeof message === 'string' && message ? message : String(error)
+}
+
+/**
+ * Resolve a step input value: a string that is an expression (see
+ * `stepInputExpression`) is replaced by what it evaluates to, objects and
+ * arrays are resolved value by value, and everything else is returned as it
+ * is.
+ *
+ * Throws a `StepInputExpressionError` when an expression fails. A failed
+ * expression used to be handed to the step as its own `{{ }}` text, so the
+ * step ran with a value nobody meant (an email sent to `{{trigger.doc.email}}`)
+ * and the run was recorded as a success.
+ *
+ * `path` is where `template` sits in the step's input, for that error.
  */
 export async function transform(
   template: unknown,
   context: ExpressionContext,
-  options: EvaluateOptions = {}
+  options: EvaluateOptions = {},
+  path = ''
 ): Promise<unknown> {
   if (typeof template === 'string') {
-    // Check if it looks like a JSONata expression (starts with common patterns)
-    if (
-      template.startsWith('{{')
-    ) {
-      try {
-        return await evaluate(template.trim().slice(2, -2), context, options)
-      } catch (e) {
-        if (options.debug && options.logger) {
-          options.logger.info(
-              e instanceof Error ? e.message : e,
-            'Failed to evaluate expression:',
-          )
-        }
-        // If it fails to evaluate, return as literal string
-        return template
-      }
+    const expression = stepInputExpression(template)
+    if (expression === undefined) {
+      return template
     }
-    return template
+    try {
+      return await evaluate(expression, context, options)
+    } catch (error) {
+      throw new StepInputExpressionError(path || '(input)', reasonOf(error))
+    }
   }
 
   if (Array.isArray(template)) {
-    return Promise.all(template.map(item => transform(item, context, options)))
+    return Promise.all(template.map((item, index) => transform(item, context, options, `${path}[${index}]`)))
   }
 
   if (template && typeof template === 'object') {
     const result: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(template)) {
-      result[key] = await transform(value, context, options)
+      result[key] = await transform(value, context, options, path ? `${path}.${key}` : key)
     }
     return result
   }
@@ -341,7 +385,8 @@ export async function transform(
 
 /**
  * Resolve a step input configuration using JSONata
- * Handles both simple values and expressions
+ * Handles both simple values and expressions. Throws a
+ * `StepInputExpressionError` for the first expression that fails.
  */
 export async function resolveStepInput(
   config: Record<string, unknown>,
@@ -351,7 +396,7 @@ export async function resolveStepInput(
   const result: Record<string, unknown> = {}
 
   for (const [key, value] of Object.entries(config)) {
-    result[key] = await transform(value, context, options)
+    result[key] = await transform(value, context, options, key)
   }
 
   return result

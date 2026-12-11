@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { evaluate } from '../src/core/expression-engine.js'
+import { evaluate, resolveStepInput, StepInputExpressionError, stepInputExpression } from '../src/core/expression-engine.js'
 
 describe('evaluate', () => {
   it('keeps the timebox isolated between overlapping cached evaluations', async () => {
@@ -26,5 +26,58 @@ describe('evaluate', () => {
 
   it('still evaluates ordinary expressions', async () => {
     await expect(evaluate('trigger.doc.title & "!"', { trigger: { doc: { title: 'Hi' } }, steps: {} })).resolves.toBe('Hi!')
+  })
+})
+
+describe('step input expressions', () => {
+  const context = { trigger: { doc: { id: 7, title: 'Hi' } }, steps: {} }
+
+  it('treats a string as an expression only when the whole of it is wrapped in {{ }}', () => {
+    expect(stepInputExpression('{{trigger.doc.id}}')).toBe('trigger.doc.id')
+    expect(stepInputExpression('{{ trigger.doc.id }}  ')).toBe(' trigger.doc.id ')
+    expect(stepInputExpression('Order {{trigger.doc.id}} confirmed')).toBeUndefined()
+    expect(stepInputExpression('{{trigger.doc.id}} confirmed')).toBeUndefined()
+    expect(stepInputExpression(' {{trigger.doc.id}}')).toBeUndefined()
+    expect(stepInputExpression('{{}')).toBeUndefined()
+  })
+
+  it('evaluates expressions at any depth and passes everything else through as written', async () => {
+    await expect(
+      resolveStepInput(
+        {
+          id: '{{trigger.doc.id}}',
+          missing: '{{trigger.doc.nothing.here}}',
+          nested: { list: ['{{trigger.doc.title & "!"}}', 'plain', 3] },
+          text: '{{trigger.doc.id}} is not wrapped as a whole',
+        },
+        context,
+      ),
+    ).resolves.toEqual({
+      id: 7,
+      missing: undefined,
+      nested: { list: ['Hi!', 'plain', 3] },
+      text: '{{trigger.doc.id}} is not wrapped as a whole',
+    })
+  })
+
+  it('throws for an expression that does not parse, naming where it sits and not what it says', async () => {
+    const failure = resolveStepInput({ body: { items: ['ok', '{{"secret-token" & (}}'] } }, context)
+
+    await expect(failure).rejects.toBeInstanceOf(StepInputExpressionError)
+    await expect(failure).rejects.toMatchObject({ inputPath: 'body.items[1]' })
+    await expect(failure).rejects.toThrow(/input "body\.items\[1\]" could not be evaluated/)
+    await expect(failure).rejects.not.toThrow(/secret-token/)
+  })
+
+  it('throws for an expression that fails while it runs', async () => {
+    await expect(resolveStepInput({ to: '{{$uppercase(trigger.doc)}}' }, context)).rejects.toThrow(
+      /input "to" could not be evaluated/,
+    )
+  })
+
+  it('throws for an expression that exceeds the time limit', async () => {
+    await expect(
+      resolveStepInput({ slow: '{{$map([1..50000], function($value) { $value * $value })}}' }, context, { timeout: 1 }),
+    ).rejects.toThrow(/input "slow" could not be evaluated: Expression evaluation timed out after 1ms/)
   })
 })

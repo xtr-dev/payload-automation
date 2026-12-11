@@ -222,6 +222,26 @@ describe('workflows started from code inside a database transaction', () => {
       expect(completed?.error).toContain('step exploded')
     })
 
+    it('evaluates the trigger condition right away and defers nothing when it is false', async () => {
+      await init()
+      const workflow = await payload.findByID({ collection: 'workflows', id: workflowId, depth: 0 })
+      await payload.update({
+        collection: 'automation-triggers',
+        id: (workflow.triggers as Array<number | string>)[0],
+        data: { condition: 'trigger.data.wanted = true' },
+      })
+      const { postId, req, transactionID } = await beginWithPost()
+
+      const result = await triggerWorkflowById(payload, workflowId, 'manual', { postId, wanted: false }, req)
+
+      expect(result).toMatchObject({ runId: '', status: 'skipped' })
+      expect(result.deferred).toBeUndefined()
+      expect(result.completion).toBeUndefined()
+      await payload.db.commitTransaction(transactionID)
+      expect(await findRuns()).toHaveLength(0)
+      expect(postVisibleToStep).toEqual([])
+    })
+
     it('still throws right away for a workflow that cannot be started', async () => {
       await init()
       const { req, transactionID } = await beginWithPost()
