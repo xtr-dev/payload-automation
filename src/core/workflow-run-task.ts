@@ -1,6 +1,6 @@
 import type { TaskConfig } from 'payload'
 
-import { initializeLogger } from '../plugin/logger.js'
+import { getPluginLogger } from '../plugin/logger.js'
 import { WORKFLOW_RUN_TASK_SLUG, WorkflowExecutor } from './workflow-executor.js'
 
 /**
@@ -31,7 +31,7 @@ export const createWorkflowRunTask = (): TaskConfig<string> => ({
   retries: 0,
   handler: async ({ input, req }) => {
     const { workflowRunId } = input as { workflowRunId: string }
-    const logger = initializeLogger(req.payload)
+    const logger = getPluginLogger(req.payload)
     const executor = new WorkflowExecutor(req.payload, logger)
     try {
       await executor.executeQueuedRun(workflowRunId, req)

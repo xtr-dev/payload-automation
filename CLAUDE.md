@@ -39,4 +39,4 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, type tests, integration te
 - PR titles use conventional commits (`feat:`, `fix:`, `docs:`, `deps:` ...); a `!` marks a breaking change. PRs are squash-merged.
 - Never bump `package.json` versions or edit `CHANGELOG.md` in PRs.
 - Releases are manual: Actions, then the "Release" workflow, which uses the shared `xtr-dev/.github` workflow and `@xtr-dev/changelog` to derive the version and changelog from conventional commits.
-- Collection or field changes need a note about migrations for SQL adapters in the README.
+- Collection or field changes need a note about migrations for SQL adapters in `UPGRADING.md`, under the version that introduces them (unreleased changes go under the "Unreleased" heading at the top). What an upgrading host has to do or will notice goes there too.

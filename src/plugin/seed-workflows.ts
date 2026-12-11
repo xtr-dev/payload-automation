@@ -4,6 +4,7 @@ import type { SeedWorkflow } from './config-types.js'
 
 import { USERLESS_TRIGGER_TYPES } from '../core/run-as.js'
 import { describeError } from '../utils/describe-error.js'
+import { getPluginConfig } from './get-plugin-config.js'
 import { hashWebhookSecret, normalizeWebhookPath } from '../utils/webhook.js'
 import { clearHookTriggerCache } from './trigger-cache.js'
 
@@ -47,6 +48,14 @@ const declaredSettingsMatch = (
   existing: Record<string, unknown> | null | undefined,
   declared: Record<string, unknown>
 ): boolean => Object.entries(declared).every(([key, value]) => (existing?.[key] ?? undefined) === value)
+
+// The workflows collection has drafts, and Payload stores a document that
+// is saved without a status as a draft. A seeded workflow is read-only, so
+// nobody could publish it afterwards and the admin panel would show it as a
+// draft with unpublished changes for ever. The seeder therefore saves it as
+// published. Whether a workflow runs does not depend on this status (the
+// `enabled` checkbox decides that); it only changes what the panel shows.
+const PUBLISHED = { _status: 'published' } as const
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRecord = Record<string, any>
@@ -261,6 +270,35 @@ const assertSeedableRunAs = (seedWorkflow: SeedWorkflow): void => {
       `runAs: 'trigger-user' cannot be combined with a ${userless.type} trigger, which fires without a user. Use 'system'.`
     )
   }
+}
+
+/**
+ * Refuses a seed definition with a hook trigger on a collection or global
+ * that the plugin does not listen to. The trigger documents only accept the
+ * slugs listed in the plugin options `collectionTriggers` / `globalTriggers`
+ * (those are the options of their select fields), so saving such a trigger
+ * fails with Payload's "This field has an invalid selection", which says
+ * neither which slug was meant nor where to list it. Checking here gives an
+ * error that names both, before any trigger or step is written.
+ */
+const assertTriggerTargetsListed = (payload: Payload, seedWorkflow: SeedWorkflow): void => {
+  const pluginConfig = getPluginConfig(payload)
+  const targets = [
+    { type: 'collection-hook', kind: 'collection', option: 'collectionTriggers', parameter: 'collectionSlug', listed: Object.keys(pluginConfig.collectionTriggers ?? {}) },
+    { type: 'global-hook', kind: 'global', option: 'globalTriggers', parameter: 'globalSlug', listed: Object.keys(pluginConfig.globalTriggers ?? {}) },
+  ] as const
+  seedWorkflow.triggers.forEach((trigger, index) => {
+    const target = targets.find((candidate) => candidate.type === trigger.type)
+    const slug = (trigger.parameters as Record<string, unknown> | undefined)?.[target?.parameter ?? '']
+    if (!target || typeof slug !== 'string' || target.listed.includes(slug)) {
+      return
+    }
+    throw new Error(
+      `Trigger ${index + 1} listens to the ${target.kind} "${slug}", which is not listed in the plugin option \`${target.option}\`, so the plugin has no hooks on it. ` +
+      `Add \`${target.option}: { ${JSON.stringify(slug)}: true }\` to the plugin options` +
+      (target.listed.length > 0 ? ` (listed now: ${target.listed.join(', ')}).` : ` (nothing is listed now).`)
+    )
+  })
 }
 
 const assertUniqueStepSlugs = (seedWorkflow: SeedWorkflow): void => {
@@ -702,6 +740,7 @@ export const seedWorkflows = async (
       // a workflow seeded from an earlier, valid definition as it was.
       assertUniqueStepSlugs(seedWorkflow)
       assertSeedableRunAs(seedWorkflow)
+      assertTriggerTargetsListed(payload, seedWorkflow)
 
       // depth: 2 populates each trigger doc and each step's linked automation-steps
       // doc, both required to detect whether the stored workflow still matches.
@@ -722,6 +761,18 @@ export const seedWorkflows = async (
         const existing = existingWorkflow.docs[0] as AnyRecord
 
         if (seedWorkflowMatches(existing, seedWorkflow)) {
+          if (existing._status !== 'published') {
+            // Seeded by a version that stored seeded workflows as drafts
+            // (see PUBLISHED). Nothing else differs, so only the status is
+            // written.
+            await payload.update({
+              collection: 'workflows',
+              id: existing.id,
+              data: PUBLISHED,
+            })
+            logger.info(`Published seeded workflow '${seedWorkflow.slug}', which was stored as a draft`)
+            continue
+          }
           logger.debug(`Workflow '${seedWorkflow.slug}' already exists and matches its definition, skipping seed`)
           continue
         }
@@ -744,6 +795,7 @@ export const seedWorkflows = async (
               triggers: triggerResult.items,
               steps: stepResult.items,
               readOnly: true,
+              ...PUBLISHED,
               ...declaredSettings(seedWorkflow, workflowSettingKeys),
             },
           })
@@ -788,6 +840,7 @@ export const seedWorkflows = async (
             triggers: triggerIds,
             steps: workflowSteps,
             readOnly: true,
+            ...PUBLISHED,
             ...declaredSettings(seedWorkflow, workflowSettingKeys),
           },
         })

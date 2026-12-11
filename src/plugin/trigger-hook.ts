@@ -6,6 +6,7 @@ import { applyTriggerPolicy, getPolicyPlans } from '../core/field-policy.js'
 import { INTERNAL_READ_CONTEXT_KEY } from '../core/run-as.js'
 import { WorkflowExecutor } from '../core/workflow-executor.js'
 import { getPluginConfig } from './get-plugin-config.js'
+import { getPluginLogger } from './logger.js'
 import {
   DEFAULT_TRIGGER_CACHE_TTL_MS,
   getHookTriggers,
@@ -113,7 +114,10 @@ export const createTriggerHook = (config: TriggerConfig) => {
     }
 
     const payload = req.payload
-    const logger = payload.logger
+    // The plugin's own logger rather than `payload.logger`, so that
+    // PAYLOAD_AUTOMATION_LOG_LEVEL also decides which lines of a
+    // hook-triggered run are written.
+    const logger = getPluginLogger(payload)
 
     try {
       logger.debug({

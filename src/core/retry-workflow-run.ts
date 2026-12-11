@@ -3,7 +3,7 @@ import type { Payload, PayloadRequest } from 'payload'
 import { deferUntilCommitted } from '@xtr-dev/payload-tx'
 import { createLocalReq } from 'payload'
 
-import { initializeLogger } from '../plugin/logger.js'
+import { getPluginLogger } from '../plugin/logger.js'
 import { transactionEndedMessage } from './transaction-ended.js'
 import {
   type ExecutionContext,
@@ -127,7 +127,7 @@ export async function retryWorkflowRun(
   runId: number | string,
   options: RetryWorkflowRunOptions = {}
 ): Promise<RetriedWorkflowRun> {
-  const logger = initializeLogger(payload)
+  const logger = getPluginLogger(payload)
   const req = options.req ?? await createLocalReq({}, payload)
 
   const originalRun = await payload.findByID({

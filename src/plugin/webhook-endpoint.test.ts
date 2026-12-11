@@ -45,7 +45,9 @@ function createMockPayload(overrides: { triggers?: unknown[]; workflows?: unknow
     }
     throw new Error(`Unexpected collection queried in test: ${collection}`)
   })
-  const logger = { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }
+  // The endpoint logs through a child of Payload's logger; the stub hands
+  // itself out as that child so the tests can still inspect the calls.
+  const logger = { child: () => logger, debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }
   return { find, logger }
 }
 

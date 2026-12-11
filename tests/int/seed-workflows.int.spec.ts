@@ -842,4 +842,66 @@ describe('seedWorkflows', () => {
     expect(run.stepResults[0]).toMatchObject({ attempts: 2, status: 'succeeded' })
     expect(calls).toBe(2)
   })
+
+  it('stores a seeded workflow as published, not as a draft nobody can publish', async () => {
+    await boot([singleTriggerWorkflow])
+
+    expect((await findWorkflow(singleTriggerWorkflow.slug))._status).toBe('published')
+  })
+
+  it('publishes a seeded workflow that an earlier version stored as a draft', async () => {
+    await boot([singleTriggerWorkflow])
+    const seeded = await findWorkflow(singleTriggerWorkflow.slug)
+    // What versions up to 0.9.0 left behind: the same workflow, as a draft.
+    await payload!.update({ collection: 'workflows', id: seeded.id, data: { _status: 'draft' } })
+    expect((await findWorkflow(singleTriggerWorkflow.slug))._status).toBe('draft')
+
+    await boot([singleTriggerWorkflow])
+
+    const after = await findWorkflow(singleTriggerWorkflow.slug)
+    expect(after._status).toBe('published')
+    expect(after.triggers).toEqual(seeded.triggers)
+    expect(after.steps.map((entry: { step: unknown }) => entry.step)).toEqual(
+      seeded.steps.map((entry: { step: unknown }) => entry.step)
+    )
+  })
+
+  it('keeps a seeded workflow published when its definition changes', async () => {
+    await boot([singleTriggerWorkflow])
+    await boot([{ ...singleTriggerWorkflow, name: 'Renamed' }])
+
+    const after = await findWorkflow(singleTriggerWorkflow.slug)
+    expect(after.name).toBe('Renamed')
+    expect(after._status).toBe('published')
+  })
+
+  it('names the collection and the plugin option when a hook trigger is on a collection the plugin does not listen to', async () => {
+    await boot([])
+    const errors = await seedCapturingErrors([
+      {
+        ...singleTriggerWorkflow,
+        triggers: [{ type: 'collection-hook', parameters: { collectionSlug: 'pages', hook: 'afterChange' } }],
+      },
+    ])
+
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0].details.error)).toContain('the collection "pages"')
+    expect(String(errors[0].details.error)).toContain('collectionTriggers')
+    expect(await payload!.count({ collection: 'automation-triggers' })).toMatchObject({ totalDocs: 0 })
+    expect(await payload!.count({ collection: 'workflows' })).toMatchObject({ totalDocs: 0 })
+  })
+
+  it('names the global and the plugin option when a hook trigger is on a global the plugin does not listen to', async () => {
+    await boot([])
+    const errors = await seedCapturingErrors([
+      {
+        ...singleTriggerWorkflow,
+        triggers: [{ type: 'global-hook', parameters: { globalSlug: 'footer', hook: 'afterChange' } }],
+      },
+    ])
+
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0].details.error)).toContain('the global "footer"')
+    expect(String(errors[0].details.error)).toContain('globalTriggers')
+  })
 })
