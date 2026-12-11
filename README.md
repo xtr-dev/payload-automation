@@ -1,8 +1,19 @@
 # @xtr-dev/payload-automation
 
-[![npm version](https://badge.fury.io/js/@xtr-dev%2Fpayload-automation.svg)](https://www.npmjs.com/package/@xtr-dev/payload-automation)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/xtr-dev/payload-automation/main/.github/assets/logo.svg" width="96" height="96" alt="">
+</p>
+<p align="center">
+  <a href="https://www.npmjs.com/package/@xtr-dev/payload-automation"><img src="https://img.shields.io/npm/v/@xtr-dev/payload-automation" alt="npm version"></a>
+  <a href="https://github.com/xtr-dev/payload-automation/actions/workflows/ci.yml"><img src="https://github.com/xtr-dev/payload-automation/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://payloadcms.com"><img src="https://img.shields.io/npm/dependency-version/@xtr-dev/payload-automation/peer/payload" alt="Payload peer dependency range"></a>
+  <a href="https://github.com/xtr-dev/payload-automation#license"><img src="https://img.shields.io/npm/l/@xtr-dev/payload-automation" alt="License"></a>
+  <a href="https://xtr-dev.github.io/payload-plugins/automation/"><img src="https://img.shields.io/badge/docs-xtr--dev.github.io-informational" alt="Documentation"></a>
+</p>
 
 Workflow automation for [Payload CMS](https://payloadcms.com) 3. A workflow is a list of triggers (a collection or global hook, a cron schedule, a webhook, a call from your code) and a list of steps (send an email, call an HTTP API, create or change a document, or any Payload task you write). Workflows are stored as documents, so people with access to the admin panel can change them without a deploy, and every execution is stored with its inputs, outputs and errors.
+
+<p align="center"><img src="https://raw.githubusercontent.com/xtr-dev/payload-automation/main/.github/assets/screenshots/workflow-edit.png" width="820" alt="The edit form of a workflow in the Payload admin panel: its name, the trigger Post Published, and three steps, of which the second is open and depends on the step write-audit."></p>
 
 It is for projects that would otherwise write a separate hook for each such automation. It is not a visual flow builder (workflows are edited as Payload forms and JSON), it has no loops or branching beyond per-step conditions and dependencies, and it is no replacement for a hook that must change or reject the operation: a workflow cannot do either.
 
@@ -314,6 +325,8 @@ When a step fails, the workflow's `errorHandling` decides: `stop` (default) fail
 
 Every execution is a document in `workflow-runs` (admin panel: **Automation > Workflow Runs**) with `triggerData`, `stepResults`, `context` (the trigger data and step outputs that expressions read), `logs`, `error` and a status. The plugin never deletes runs, except those for which a workflow's [`discardRunWhen`](#concepts) expression is true.
 
+<p align="center"><img src="https://raw.githubusercontent.com/xtr-dev/payload-automation/main/.github/assets/screenshots/workflow-runs-list.png" width="820" alt="The Workflow Runs list in the admin panel: nine runs with their workflow, a Completed or Failed status, the trigger that fired, start time and duration."></p>
+
 | Status | Of a run | Of a step (an entry of `stepResults`) |
 |---|---|---|
 | `pending` | Queue mode: stored, waiting for your job runner, or paused until a step's retry is due | Not started, or waiting for a retry |
@@ -324,6 +337,8 @@ Every execution is a document in `workflow-runs` (admin panel: **Automation > Wo
 | `skipped` | | Its condition was false, or a step it depends on failed |
 
 The stored field is called `status` in both places. Expressions read a step's status as `steps.<slug>.state`, and a task handler returns it as `state`: the same values under another name. The run's status field also has the option `cancelled`, which the plugin never sets.
+
+<p align="center"><img src="https://raw.githubusercontent.com/xtr-dev/payload-automation/main/.github/assets/screenshots/workflow-run-step-result.png" width="820" alt="One step result of a stored run: status Succeeded, start and completion time, duration, the input the step received and the document it returned as output."></p>
 
 Reading a step result, discarding runs with `discardRunWhen` and `retryWorkflowRun` (start a new run from a stored one): [runs.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/runs.md).
 
