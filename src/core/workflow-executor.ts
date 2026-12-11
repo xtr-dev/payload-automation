@@ -263,6 +263,36 @@ const AUTH_SECRET_KEYS = new Set([
   'salt',
 ])
 
+/** Whether `value` is an object written out as `{ … }`, not an array or a class instance. */
+const isLiteralObject = (value: unknown): value is Record<string, unknown> => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false
+  }
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+/**
+ * Whether a cleaned step input still holds a key from AUTH_SECRET_KEYS, at
+ * any depth. After cleaning that is only the case for keys the step's own
+ * configuration spells out, so it tells whether the step's handler needs
+ * another input than the one that is stored. An object is looked at once,
+ * so an input that contains itself does not keep the search going.
+ */
+const containsAuthSecretKey = (value: unknown, seen = new WeakSet<object>()): boolean => {
+  if (value === null || typeof value !== 'object' || seen.has(value)) {
+    return false
+  }
+  seen.add(value)
+  if (Array.isArray(value)) {
+    return value.some((item) => containsAuthSecretKey(item, seen))
+  }
+  if (!isLiteralObject(value)) {
+    return false
+  }
+  return Object.entries(value).some(([key, child]) => AUTH_SECRET_KEYS.has(key) || containsAuthSecretKey(child, seen))
+}
+
 /**
  * Session tokens passed in hook arguments (afterLogin and afterRefresh
  * `token`, afterMe `response.token`). Dropped from stored trigger snapshots
@@ -652,9 +682,15 @@ export class WorkflowExecutor {
     }
 
     // Resolve input using JSONata expressions
-    const resolvedInput = this.sanitizeStepData(
-      await this.resolveStepInput(step.config, this.stepInputContext(context))
-    )
+    const rawInput = await this.resolveStepInput(step.config, this.stepInputContext(context))
+    // The copy that is stored and shown: on the run, in the context of later
+    // steps and on the step's job in `payload-jobs`.
+    const resolvedInput = this.sanitizeStepData(rawInput)
+    // The copy the step's handler works with, when it differs: the same
+    // input with the secret-named values the author wrote into the step's
+    // configuration (see `sanitizeStepData`).
+    const handlerInput = this.sanitizeStepData(rawInput, step.config)
+    const authoredInput = containsAuthSecretKey(handlerInput) ? handlerInput : undefined
     if (run.closed) {
       return result
     }
@@ -696,7 +732,7 @@ export class WorkflowExecutor {
         result.retryCount = result.attempts - 1
 
         try {
-          const output = await this.runStepAttempt(step, resolvedInput, req, jobMeta, tracker, run.runAs)
+          const output = await this.runStepAttempt(step, resolvedInput, req, jobMeta, tracker, run.runAs, authoredInput)
           if (run.closed) {
             return result
           }
@@ -785,6 +821,12 @@ export class WorkflowExecutor {
    * config, while a step's retry policy is data on the step and workflow
    * documents. A new job per attempt also keeps one `payload-jobs` record
    * (with the automation fields) per attempt.
+   *
+   * The job is queued with `resolvedInput`, the input as it may be stored.
+   * `authoredInput`, when given, is what the handler receives instead: the
+   * same input including the values that are never stored. It is handed over
+   * in memory, so it only reaches a handler the plugin wrapped (see
+   * step-output-capture.ts); any other handler gets the job's stored input.
    */
   private async runStepAttempt(
     step: ResolvedStep,
@@ -792,7 +834,8 @@ export class WorkflowExecutor {
     req: PayloadRequest,
     jobMeta: WorkflowJobMeta,
     tracker: { jobId?: number | string },
-    runAs: ResolvedRunAs
+    runAs: ResolvedRunAs,
+    authoredInput?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const job = await this.payload.jobs.queue({
       input: resolvedInput,
@@ -823,8 +866,9 @@ export class WorkflowExecutor {
     // jobs.deleteJobOnComplete it deletes the job (and the output logged in
     // it) before runByID returns. The wrapped task handler hands the output
     // over through this slot instead. The slot also tells the wrapper who
-    // the step acts as, which it passes on to the handler.
-    const outputSlot = expectStepOutput(this.payload, job.id, runAs)
+    // the step acts as, which it passes on to the handler, and carries the
+    // input the handler is to receive when that is more than the job stores.
+    const outputSlot = expectStepOutput(this.payload, job.id, runAs, authoredInput)
     let runResult: unknown
     try {
       runResult = await this.payload.jobs.runByID({
@@ -996,8 +1040,21 @@ export class WorkflowExecutor {
    * Session token keys are not touched here: `token` is a common, legitimate
    * input name, and a session token only reaches a step input when the
    * workflow references it explicitly.
+   *
+   * `authored` is the step's configuration before its expressions were
+   * evaluated, and is only passed for the copy of an input that the step's
+   * handler receives. A key from AUTH_SECRET_KEYS is then kept where the
+   * configuration itself has that key: the workflow's author wrote it there
+   * (`authentication.password` of an HTTP step, `data.password` of a
+   * create-document step), and without it the step cannot do what it was
+   * configured to do. The exception follows the configuration's literal
+   * objects and arrays only. Whatever an expression returned has a string
+   * (the expression) in the configuration, so everything inside it is
+   * cleaned as described above, also when it sits under a key the author
+   * wrote. Without `authored` no such key is kept, which is the copy to
+   * store.
    */
-  private sanitizeStepData<T>(value: T): T {
+  private sanitizeStepData<T>(value: T, authored?: unknown): T {
     const stripUser = this.config.stripUserData === true
     // Maps each visited original to its cleaned copy. The copy is registered
     // before its children are cleaned, so an object referenced twice (e.g.
@@ -1008,7 +1065,9 @@ export class WorkflowExecutor {
     const cleanedOutside = new WeakMap<object, unknown>()
     const cleanedInside = new WeakMap<object, unknown>()
 
-    const clean = (value: unknown, inDocument: boolean): unknown => {
+    // `template` is the part of `authored` at the position of `value`, or
+    // undefined once the walk has left what the configuration spells out.
+    const clean = (value: unknown, inDocument: boolean, template?: unknown): unknown => {
       if (value === null || typeof value !== 'object') {
         return value
       }
@@ -1023,9 +1082,10 @@ export class WorkflowExecutor {
       if (Array.isArray(current)) {
         const copy: unknown[] = []
         cleaned.set(current, copy)
-        for (const item of current) {
-          copy.push(clean(item, inDocument))
-        }
+        const templateItems = Array.isArray(template) ? template : undefined
+        current.forEach((item, index) => {
+          copy.push(clean(item, inDocument, templateItems?.[index]))
+        })
         return copy
       }
       const proto = Object.getPrototypeOf(current)
@@ -1036,19 +1096,21 @@ export class WorkflowExecutor {
 
       const copy: Record<string, unknown> = {}
       cleaned.set(current, copy)
+      const templateKeys = isLiteralObject(template) ? template : undefined
       for (const [key, val] of Object.entries(current as Record<string, unknown>)) {
-        if (AUTH_SECRET_KEYS.has(key)) {
+        const authoredKey = templateKeys !== undefined && Object.hasOwn(templateKeys, key)
+        if (AUTH_SECRET_KEYS.has(key) && !authoredKey) {
           continue
         }
         if (stripUser && !inDocument && key === 'user' && val !== null && typeof val === 'object') {
           continue
         }
-        copy[key] = clean(val, inDocument || DOCUMENT_KEYS.has(key))
+        copy[key] = clean(val, inDocument || DOCUMENT_KEYS.has(key), authoredKey ? templateKeys[key] : undefined)
       }
       return copy
     }
 
-    return clean(value, false) as T
+    return clean(value, false, authored) as T
   }
 
   /**

@@ -72,4 +72,19 @@ describe('httpStepHandler', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(result.state).toBe('failed')
   })
+
+  // Payload records a failed task's `errorMessage` and nothing of its output,
+  // so the reason has to be there for a workflow run to show it.
+  it.each([
+    ['a missing url', {}, 'URL is required for HTTP request'],
+    ['a malformed url', { url: 'not-a-url' }, 'Invalid URL: not-a-url'],
+    ['a network error', { url: 'https://example.com/api' }, 'Network error: fetch failed'],
+  ])('reports the reason as errorMessage for %s', async (_label, input, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')))
+
+    const result = await httpStepHandler(makeArgs(input))
+
+    expect(result.state).toBe('failed')
+    expect((result as { errorMessage?: string }).errorMessage).toBe(message)
+  })
 })

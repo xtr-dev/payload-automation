@@ -8,6 +8,24 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 ## Unreleased (after 0.8.0)
 
+### Step types are registered whatever your `jobs` config looks like
+
+A Payload config with a `jobs` key but no `tasks` array (only `autoRun`, say) used to leave all of the plugin's step types unregistered, and every step failed with `The following field is invalid: Task Slug`. The plugin now adds its tasks to any `jobs` config and keeps your other settings. Nothing to do; a `tasks: []` you added as a workaround can stay or go.
+
+### Secret-named values in a step's configuration reach the step
+
+Up to 0.8.0 every key named `password`, `hash`, `salt`, `apiKey`, `apiKeyIndex`, `resetPasswordToken`, `resetPasswordExpiration` or `_verificationToken` was removed from a step's input, including the ones you wrote into the step's configuration. No schema change. What you can notice:
+
+- An HTTP step with `authentication: { type: 'basic', username, password }` now sends the `Authorization` header. Up to 0.8.0 the request went out without it and the step still succeeded. If the endpoint accepted the request anyway, it now gets credentials.
+- A `create-document` or `update-document` step whose `data` has a `password` (or `apiKey`) now writes it. Up to 0.8.0 creating a user this way failed with `The following field is invalid: password`, and an update left the password as it was. Check workflows whose configuration still holds such a key from an earlier attempt: it takes effect now.
+- A custom step gets these keys when its configuration has them, also when the value is an expression (`password: '{{trigger.data.secret}}'`).
+- What is stored does not change: the run's `stepResults[].input` and `context`, the step's job in `payload-jobs`, and `steps.<slug>.input` in later steps' expressions are still without these keys. Inside a value an expression returns (`{{trigger.previousDoc}}`), the keys are still removed before the step gets it. See [Field policy](./docs/field-policy.md#why-a-policy-is-needed).
+- A task whose `handler` is a module path string, or one added to `jobs.tasks` after the plugin, still gets its input without these keys.
+
+### A failed HTTP step records its reason
+
+The `error` of a failed `http-request-step` (and of the run) is now the reason, for example `Request timeout after 30000ms` or `Network error: fetch failed`, instead of `Task handler returned a failed state`. Code or conditions that compare the error with the old text need updating. Which requests fail has not changed: a 4xx or 5xx response is still a succeeded step.
+
 ### Transaction handling comes from `@xtr-dev/payload-tx`
 
 The plugin's own code for database transactions was replaced by [`@xtr-dev/payload-tx`](https://github.com/xtr-dev/payload-tx), which is installed with the plugin ([#90](https://github.com/xtr-dev/payload-automation/pull/90)). No schema change and no change to the plugin's options or functions. What you can notice:
