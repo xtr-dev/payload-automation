@@ -1,5 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
+import { commitTransaction, initTransaction, killTransaction } from 'payload'
+
 import {
   AtomicUpdateUnavailableError,
   claimUpdate,
@@ -37,6 +39,7 @@ import {getPluginConfig} from "../plugin/get-plugin-config.js";
 import {WorkflowsPluginConfig} from "../plugin/config-types.js";
 import { describeError } from '../utils/describe-error.js'
 import { draftWorkflowMessage, isDraftWorkflow } from './workflow-status.js'
+import { cancelledInThisProcess, registerCancellableRun } from './cancel-workflow-run.js'
 
 /**
  * Type for workflow data from the refactored collection
@@ -141,6 +144,9 @@ export const resolveRetryPolicy = (
   }
 }
 
+/** Stored on a step that did not run, or was not retried, because its run was cancelled. */
+const CANCELLED_REASON = 'Workflow run cancelled'
+
 /** Thrown inside the executor when a run exceeds its workflow's `timeout`. */
 export class WorkflowTimeoutError extends Error {
   constructor(public readonly timeoutMs: number) {
@@ -160,6 +166,14 @@ interface RunState {
    * to the jobs queue. Only true for runs executed by the queued-run job.
    */
   canDefer: boolean
+  /**
+   * True once `cancelWorkflowRun` cancelled the run from this process. Unlike
+   * `closed` it lets the steps that are executing finish and record their
+   * result; it only keeps anything new from starting: an attempt, a retry, a
+   * later batch. A run cancelled from another process never gets this flag
+   * and is noticed at its next write instead (see `writeUnlessCancelled`).
+   */
+  cancelled: boolean
   /**
    * True once the run's outcome is final while steps may still be in flight:
    * it timed out, or a step failed and the run stopped. A step that finishes
@@ -745,7 +759,7 @@ export class WorkflowExecutor {
       for (;;) {
         // Wait until the retry is due. Looping covers delays longer than one
         // timer can hold (see MAX_TIMER_MS).
-        while (notBefore !== undefined) {
+        while (notBefore !== undefined && !run.cancelled) {
           const wait = notBefore - Date.now()
           if (wait <= 0) {
             notBefore = undefined
@@ -761,6 +775,25 @@ export class WorkflowExecutor {
           if (run.closed) {
             return result
           }
+        }
+
+        if (run.cancelled) {
+          // The run was cancelled before this attempt started, so it does not
+          // start. A step that already failed an attempt keeps that failure;
+          // a step that never ran is recorded as skipped.
+          result.completedAt = new Date().toISOString()
+          result.nextRetryAt = null
+          if ((result.attempts ?? 0) > 0) {
+            result.status = 'failed'
+            result.error = result.lastError ?? CANCELLED_REASON
+            result.duration = new Date(result.completedAt).getTime() - new Date(result.startedAt!).getTime()
+            this.setStepContext(context, step, { state: 'failed', input: resolvedInput, error: result.error })
+          } else {
+            result.status = 'skipped'
+            result.output = { reason: CANCELLED_REASON, skipped: true }
+            this.setStepContext(context, step, { state: 'skipped', output: result.output })
+          }
+          return result
         }
 
         result.attempts = (result.attempts ?? 0) + 1
@@ -805,7 +838,8 @@ export class WorkflowExecutor {
           const errorMessage = error instanceof Error ? error.message : 'Unknown error'
           result.lastError = errorMessage
 
-          if (result.attempts >= maxAttempts) {
+          // A cancelled run does not retry: the failed attempt is the step's result.
+          if (result.attempts >= maxAttempts || run.cancelled) {
             result.status = 'failed'
             result.error = errorMessage
             result.completedAt = new Date().toISOString()
@@ -1713,10 +1747,10 @@ export class WorkflowExecutor {
       }
       // The run is ours now; record the start through the normal API so
       // hooks run. A failure here throws and marks the run failed below.
-      startedRun = await this.payload.update({
-        collection: 'workflow-runs',
-        id: workflowRun.id,
-        data: {
+      const started = await this.writeUnlessCancelled(
+        workflowRun.id,
+        ['running'],
+        {
           ...(resuming ? {} : { startedAt: new Date(startedAt).toISOString() }),
           // The workflow's setting may have changed since the run was queued.
           runAs: runAs.mode,
@@ -1731,7 +1765,13 @@ export class WorkflowExecutor {
           ]
         },
         req
-      })
+      )
+      if (!started) {
+        // Cancelled between the claim and this write. No step has started.
+        this.logger.info({ workflowRunId }, 'Queued workflow run was cancelled before its first step')
+        return
+      }
+      startedRun = started as typeof startedRun
     } catch (error) {
       // Without this the run would stay 'pending' forever. Only mark it failed
       // when this runner holds the claim, or can still take it: a run another
@@ -1873,6 +1913,7 @@ export class WorkflowExecutor {
     const run: RunState = {
       abort: new AbortController(),
       canDefer: options.canDefer === true,
+      cancelled: cancelledInThisProcess(this.payload, workflowRun.id) !== undefined,
       closed: false,
       inFlight: new Map(),
       logs: [],
@@ -1889,6 +1930,13 @@ export class WorkflowExecutor {
         timestamp: new Date().toISOString()
       })
     }
+    const unregister = registerCancellableRun(this.payload, workflowRun.id, {
+      cancel: () => {
+        run.cancelled = true
+        // Ends a wait for a retry, which then does not happen.
+        run.abort.abort()
+      }
+    })
 
     // The workflow's `timeout` limits the whole run. When it passes, the run
     // is closed first (so steps still in flight stop recording) and then the
@@ -1936,6 +1984,10 @@ export class WorkflowExecutor {
         if (run.closed && timeoutMs !== undefined) {
           // The timeout fired while the previous batch was being saved.
           throw new WorkflowTimeoutError(timeoutMs)
+        }
+        if (run.cancelled) {
+          await this.finishCancelledRun(workflowRun, stepResults, context, run, req)
+          return
         }
 
         this.logger.info({
@@ -2045,7 +2097,9 @@ export class WorkflowExecutor {
 
           if (result.status === 'failed') {
             unavailableSlugs.set(step.slug, 'failed')
-            if (workflow.errorHandling === 'stop' || workflow.errorHandling === 'retry') {
+            // In a cancelled run the failure is only recorded on the step: the
+            // run already has its outcome and must not be reported as failed.
+            if (!run.cancelled && (workflow.errorHandling === 'stop' || workflow.errorHandling === 'retry')) {
               throw new Error(result.error)
             }
             this.logger.warn({
@@ -2059,26 +2113,39 @@ export class WorkflowExecutor {
         await (timedOut ? Promise.race([Promise.all(batchPromises), timedOut]) : Promise.all(batchPromises))
 
         const waiting = stepResults.filter((result) => result.status === 'pending' && result.nextRetryAt)
-        if (waiting.length > 0) {
-          await this.suspendForRetry(workflowRun, stepResults, waiting, context, run, req)
+        if (waiting.length > 0 && !run.cancelled) {
+          if (!(await this.suspendForRetry(workflowRun, stepResults, waiting, context, run, req))) {
+            await this.finishCancelledRun(workflowRun, stepResults, context, run, req)
+          }
           return
         }
 
-        await this.payload.update({
-          id: workflowRun.id,
-          collection: 'workflow-runs',
-          data: {
+        const saved = await this.writeUnlessCancelled(
+          workflowRun.id,
+          ['running'],
+          {
             stepResults,
             context: this.serializeContext(context)
           },
           req
-        })
+        )
+        if (!saved) {
+          await this.finishCancelledRun(workflowRun, stepResults, context, run, req)
+          return
+        }
       }
 
       // Nothing may change the results while the run is being completed.
       run.closed = true
 
+
       if (!options.keepRun && await this.shouldDiscardRun(workflow, context, stepResults)) {
+        if (await this.isCancelled(workflowRun.id, req)) {
+          // `discardRunWhen` must not delete a cancelled run: somebody who
+          // cancelled a run expects to find it afterwards.
+          await this.finishCancelledRun(workflowRun, stepResults, context, run, req)
+          return
+        }
         if (await this.discardRun(workflow, workflowRun.id, req)) {
           options.onRunDiscarded?.(workflowRun.id)
           return
@@ -2093,10 +2160,10 @@ export class WorkflowExecutor {
         }
       }
 
-      await this.payload.update({
-        id: workflowRun.id,
-        collection: 'workflow-runs',
-        data: {
+      const completed = await this.writeUnlessCancelled(
+        workflowRun.id,
+        ['running'],
+        {
           status: 'completed',
           completedAt: new Date().toISOString(),
           stepResults,
@@ -2113,7 +2180,11 @@ export class WorkflowExecutor {
           ]
         },
         req
-      })
+      )
+      if (!completed) {
+        await this.finishCancelledRun(workflowRun, stepResults, context, run, req)
+        return
+      }
 
       this.logger.info({
         workflowRunId: workflowRun.id,
@@ -2191,6 +2262,206 @@ export class WorkflowExecutor {
       throw error
     } finally {
       clearTimeout(timeoutTimer)
+      unregister()
+    }
+  }
+
+  /**
+   * Write to a run that this executor is working on, unless the run was
+   * cancelled, and tell which of the two happened: the updated document, or
+   * `null` when nothing was (or remains) written because the run is no longer
+   * in one of the `from` statuses.
+   *
+   * Every write the executor makes to a run it is executing goes through
+   * here, because Payload's `update` cannot be trusted with a status somebody
+   * else may change: it reads the document, merges `data` into it and writes
+   * the whole document back, so a `cancelled` stored between that read and
+   * that write would be replaced by the status that was read, even when
+   * `data` has no `status` at all.
+   *
+   * Where the database has transactions, the read is preceded, in the same
+   * transaction, by a conditional write that sets the status to the value it
+   * already has (`claimUpdate`). That write fails when the run is cancelled
+   * and otherwise locks the row until the commit, so `cancelWorkflowRun`
+   * either comes first and is seen here, or waits and finds what was written
+   * here: a run that is still running, which it cancels, or a finished run,
+   * which it leaves alone.
+   *
+   * Without transactions (SQLite by default, a MongoDB server that is not a
+   * replica set) there is no lock, and a cancel can still land between the
+   * read and the write. A cancel issued in this process is known from memory,
+   * so it is checked again after the write and stored again when the write
+   * replaced it. A cancel issued by another process on such a database, in
+   * that same moment, is lost; that combination is the one gap.
+   */
+  private async writeUnlessCancelled(
+    runId: number | string,
+    from: Array<'pending' | 'running'>,
+    data: Record<string, unknown>,
+    req: PayloadRequest
+  ): Promise<null | (Record<string, unknown> & { id: number | string })> {
+    if (cancelledInThisProcess(this.payload, runId)) {
+      return null
+    }
+
+    let heldStatus: string = from[0]
+    let doc: Record<string, unknown> & { id: number | string }
+    const ownsTransaction = await initTransaction(req)
+    try {
+      let held = false
+      try {
+        for (const status of from) {
+          held = await claimUpdate(this.payload, {
+            id: runId,
+            collection: 'workflow-runs',
+            onlyIf: { status },
+            req,
+            set: { status }
+          })
+          if (held) {
+            heldStatus = status
+            break
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof AtomicUpdateUnavailableError)) {
+          throw error
+        }
+        // An adapter without conditional writes: write as before this guard
+        // existed, with only the in-memory check below.
+        held = true
+      }
+      if (!held) {
+        if (ownsTransaction) {
+          await commitTransaction(req)
+        }
+        return null
+      }
+      doc = await this.payload.update({
+        id: runId,
+        collection: 'workflow-runs',
+        data,
+        req
+      }) as unknown as Record<string, unknown> & { id: number | string }
+      if (ownsTransaction) {
+        await commitTransaction(req)
+      }
+    } catch (error) {
+      if (ownsTransaction) {
+        await killTransaction(req)
+      }
+      throw error
+    }
+
+    const cancelledAt = cancelledInThisProcess(this.payload, runId)
+    if (cancelledAt) {
+      // The cancel landed while the write above was under way and may have
+      // been replaced by it. Put it back; this changes nothing when the
+      // cancel came after the write and is still stored.
+      const written = typeof data.status === 'string' ? data.status : heldStatus
+      try {
+        await claimUpdate(this.payload, {
+          id: runId,
+          collection: 'workflow-runs',
+          onlyIf: { status: written },
+          req,
+          set: { completedAt: cancelledAt, status: 'cancelled' }
+        })
+      } catch (error) {
+        this.logger.error({
+          error: describeError(error),
+          workflowRunId: runId
+        }, 'Could not restore the cancelled status of a workflow run after a concurrent write')
+      }
+      return null
+    }
+    return doc
+  }
+
+  /** Whether the run is stored as cancelled, or was cancelled from this process. */
+  private async isCancelled(runId: number | string, req: PayloadRequest): Promise<boolean> {
+    if (cancelledInThisProcess(this.payload, runId)) {
+      return true
+    }
+    const found = await this.payload.find({
+      collection: 'workflow-runs',
+      depth: 0,
+      limit: 1,
+      pagination: false,
+      req,
+      where: { id: { equals: runId } }
+    })
+    return found.docs[0]?.status === 'cancelled'
+  }
+
+  /**
+   * Store what a cancelled run did before it stopped, without touching its
+   * status, and never throw.
+   *
+   * Steps that were executing when the cancel came have finished by now and
+   * keep their result. Steps that never started are stored as `skipped`, so
+   * the run does not show steps that look as if they are still to come; a
+   * step that was waiting for a retry keeps the failure of its last attempt.
+   *
+   * The write leaves `status` out. Payload then writes back the status it
+   * reads, which is `cancelled` and can no longer change.
+   */
+  private async finishCancelledRun(
+    workflowRun: { id: number | string; logs?: unknown[] | null },
+    stepResults: StepResult[],
+    context: ExecutionContext,
+    run: RunState,
+    req: PayloadRequest
+  ): Promise<void> {
+    run.closed = true
+    run.abort.abort()
+
+    const now = new Date().toISOString()
+    for (const [index, result] of stepResults.entries()) {
+      if (result.status !== 'pending' && result.status !== 'running') {
+        continue
+      }
+      stepResults[index] = (result.attempts ?? 0) > 0
+        ? { ...result, completedAt: now, error: result.lastError ?? CANCELLED_REASON, nextRetryAt: null, status: 'failed' }
+        : { ...result, completedAt: now, nextRetryAt: null, output: { reason: CANCELLED_REASON, skipped: true }, status: 'skipped' }
+    }
+
+    await this.storeCancelledDetails(
+      workflowRun.id,
+      {
+        stepResults,
+        context: this.serializeContext(context),
+        logs: [
+          ...(workflowRun.logs || []),
+          ...run.logs,
+          {
+            timestamp: now,
+            level: 'info',
+            message: 'Workflow run cancelled; steps that had not started were skipped'
+          }
+        ]
+      },
+      req
+    )
+    this.logger.info({ workflowRunId: workflowRun.id }, 'Workflow run stopped because it was cancelled')
+  }
+
+  /** The part of `finishCancelledRun` that writes; see there. */
+  private async storeCancelledDetails(
+    runId: number | string,
+    details: Record<string, unknown>,
+    req: PayloadRequest
+  ): Promise<void> {
+    if (Object.keys(details).length === 0) {
+      return
+    }
+    try {
+      await this.payload.update({ id: runId, collection: 'workflow-runs', data: details, req })
+    } catch (error) {
+      this.logger.warn({
+        error: describeError(error),
+        workflowRunId: runId
+      }, 'Could not store the last step results of a cancelled workflow run; it stays cancelled')
     }
   }
 
@@ -2223,15 +2494,28 @@ export class WorkflowExecutor {
     const completedAt = new Date().toISOString()
     let writeError: unknown
     try {
-      await this.payload.update({
-        id: workflowRunId,
-        collection: 'workflow-runs',
-        data: { ...details, status: 'failed', completedAt, error: errorMessage },
-        req
-      })
+      const data = { ...details, status: 'failed', completedAt, error: errorMessage }
+      if (await this.writeUnlessCancelled(workflowRunId, ['running', 'pending'], data, req)) {
+        return
+      }
+      if (await this.isCancelled(workflowRunId, req)) {
+        // A cancelled run stays cancelled, whatever went wrong in the steps
+        // that were still executing. Their results are stored all the same.
+        await this.storeCancelledDetails(workflowRunId, details, req)
+        return
+      }
+      // Neither in progress nor cancelled (a host changed the status, or the
+      // run is gone): record the failure as before.
+      await this.payload.update({ id: workflowRunId, collection: 'workflow-runs', data, req })
       return
     } catch (error) {
       writeError = error
+    }
+
+    if (await this.isCancelled(workflowRunId, req).catch(() => false)) {
+      // Cancelled while the write above failed; the fallbacks below write a
+      // status unconditionally and would replace it.
+      return
     }
 
     const minimal = {
@@ -2466,18 +2750,17 @@ export class WorkflowExecutor {
     context: ExecutionContext,
     run: RunState,
     req: PayloadRequest
-  ): Promise<void> {
-    // No step is in flight here (the batch has settled); closing the run
-    // documents that this call of runSteps records nothing further.
-    run.closed = true
+  ): Promise<boolean> {
 
     const resumeAt = new Date(Math.min(...waiting.map((result) => new Date(result.nextRetryAt!).getTime())))
     const names = waiting.map((result) => `"${result.stepName}"`).join(', ')
 
-    await this.payload.update({
-      id: workflowRun.id,
-      collection: 'workflow-runs',
-      data: {
+    // Returns false, having queued nothing, when the run was cancelled: the
+    // caller then stores the run's last results instead.
+    const paused = await this.writeUnlessCancelled(
+      workflowRun.id,
+      ['running'],
+      {
         status: 'pending',
         stepResults,
         context: this.serializeContext(context),
@@ -2492,7 +2775,13 @@ export class WorkflowExecutor {
         ]
       },
       req
-    })
+    )
+    if (!paused) {
+      return false
+    }
+    // No step is in flight here (the batch has settled); closing the run
+    // documents that this call of runSteps records nothing further.
+    run.closed = true
 
     const queue = this.config.execution?.queue
     await this.payload.jobs.queue({
@@ -2508,5 +2797,6 @@ export class WorkflowExecutor {
       steps: waiting.map((result) => result.stepName),
       workflowRunId: workflowRun.id
     }, 'Workflow run paused for a deferred step retry')
+    return true
   }
 }

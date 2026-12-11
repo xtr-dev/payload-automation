@@ -335,13 +335,14 @@ Every execution is a document in `workflow-runs` (admin panel: **Automation > Wo
 | `completed` | Every step succeeded or was skipped, or steps failed under `errorHandling: 'continue'` | |
 | `succeeded` | | The task returned an output |
 | `failed` | A step failed under `stop` or `retry`, the run timed out, or it could not start (for example its run-as user no longer exists). `error` has the reason | The last attempt failed; `error` has the message |
-| `skipped` | | Its condition was false, or a step it depends on failed |
+| `cancelled` | Your code called [`cancelWorkflowRun`](https://github.com/xtr-dev/payload-automation/blob/main/docs/runs.md#cancelling-a-run) before the run had finished | |
+| `skipped` | | Its condition was false, a step it depends on failed, or the run was cancelled before the step started |
 
-The stored field is called `status` in both places. Expressions read a step's status as `steps.<slug>.state`, and a task handler returns it as `state`: the same values under another name. The run's status field also has the option `cancelled`, which the plugin never sets.
+The stored field is called `status` in both places. Expressions read a step's status as `steps.<slug>.state`, and a task handler returns it as `state`: the same values under another name.
 
 <p align="center"><img src="https://raw.githubusercontent.com/xtr-dev/payload-automation/main/.github/assets/screenshots/workflow-run-step-result.png" width="820" alt="One step result of a stored run: status Succeeded, start and completion time, duration, the input the step received and the document it returned as output."></p>
 
-Reading a step result, discarding runs with `discardRunWhen` and `retryWorkflowRun` (start a new run from a stored one): [runs.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/runs.md).
+Reading a step result, discarding runs with `discardRunWhen`, `cancelWorkflowRun` (stop a run that has not finished) and `retryWorkflowRun` (start a new run from a stored one): [runs.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/runs.md).
 
 ## Function reference
 
@@ -353,12 +354,13 @@ All from `@xtr-dev/payload-automation/server`. `payload` is the Payload instance
 | `triggerWorkflowById(payload, workflowId, triggerType, data?, req?)`. `triggerType` is the `type` of one of the workflow's trigger documents, normally `'manual'` | `Promise<TriggerResult>`: `{ status: 'triggered' \| 'skipped' \| 'failed', runId, workflowId, workflowName, reason?, error?, discarded?, deferred?, completion? }` | Before a run exists: the workflow is not found, has no trigger of that type, or is disabled; the run cannot be created; `req` carries an ended transaction. A failing step does not throw |
 | `triggerCustomWorkflow(payload, { data?, req?, user?, slug? })`. `slug` is the trigger type to match: one of the five types, default `'manual'`; any other value matches no workflow. `user` (`{ id?, email? }`) is recorded on the run as who triggered it and, when no `req` is passed, is the user a `trigger-user` workflow acts as (an id in the collection `users`) | `Promise<TriggerResult[]>`, one per enabled workflow with such a trigger; `[]` when none matched. A draft workflow, and one whose trigger condition is false, has `status: 'skipped'`, a `reason` and an empty `runId`; one that could not start has `status: 'failed'` and an empty `runId` | Only when the workflows cannot be looked up |
 | `retryWorkflowRun(payload, runId, { resumeFromFailedStep?, req? })` | `Promise` of the new `workflow-runs` document | The run is not found, is `pending` or `running`, or its workflow is gone or is a draft; `req` carries an ended transaction. A failing step does not throw |
+| `cancelWorkflowRun(payload, runId, { req? })` | `Promise<CancelWorkflowRunResult>`: `{ status: 'cancelled' \| 'already-cancelled' \| 'finished' \| 'not-found', runId, previousStatus? }` | Only when the database fails. A run that is finished, cancelled or unknown is reported in `status` |
 | `runScheduledTriggers(payload, { now?, req? })`. Fires the scheduled triggers that are due at `now` (default: the current time). The plugin's own job calls it; call it yourself from your own timer when you set `scheduledTriggers: false` | `Promise<ScheduledTriggerResult[]>`: `{ status: 'triggered' \| 'skipped' \| 'failed', triggerId, workflowId, runId?, error? }` | When the trigger documents cannot be read |
 | `findStepResult(stepResults, slug, stepName?)` | The matching entry of a run's `stepResults`, or `undefined` | Never |
 | `getRunAs(req)`, in a task handler | `{ access, mode, user }`; spread `access` into Local API calls | Never |
 | `applyFieldPolicy(payload, { collection } \| { global }, value)`, for a custom step that returns documents | A copy of the document or list of documents with the field policy applied | |
 
-With a `req` inside an open transaction, `triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun` and `runScheduledTriggers` return a deferred result instead; the shapes differ per function and are listed in [transactions.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/transactions.md#calls-from-code-inside-a-transaction).
+With a `req` inside an open transaction, `triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun` and `runScheduledTriggers` return a deferred result instead; the shapes differ per function and are listed in [transactions.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/transactions.md#calls-from-code-inside-a-transaction). `cancelWorkflowRun` writes the status in that transaction and returns its normal result.
 
 Also exported: the six step tasks and their handlers (`httpStepHandler`, `createDocumentHandler`, …), the task slugs `WORKFLOW_RUN_TASK_SLUG` and `SCHEDULED_TRIGGERS_TASK_SLUG`, and `WorkflowExecutor`, the class the functions above use (`new WorkflowExecutor(payload, logger).execute(workflow, context, req)` resolves to the run id and throws when the run fails). `@xtr-dev/payload-automation/client` holds the three admin components the plugin's collections reference; you do not import them. Types (`WorkflowsPluginConfig`, `SeedWorkflow`, `TriggerResult`, `StepResult`, …) come from the package root.
 
