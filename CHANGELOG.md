@@ -2,6 +2,22 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.8.0](https://github.com/xtr-dev/payload-automation/compare/v0.7.1...v0.8.0) - 2026-12-11
+
+### Breaking
+- **workflows:** per-workflow runAs (trigger user, author, system) ([#86](https://github.com/xtr-dev/payload-automation/issues/86)) ([eb97e1e](https://github.com/xtr-dev/payload-automation/commit/eb97e1e528eee0e4c6cd6cd7ca9ed3cdadc1ba4f))
+
+### Features
+- **runs:** apply field rules by collection through relationships, and add allowlists (fieldPolicy) ([#84](https://github.com/xtr-dev/payload-automation/issues/84)) ([c562a9f](https://github.com/xtr-dev/payload-automation/commit/c562a9f4840c714ec1d54770ee6a7de22438a127))
+
+### Fixes
+- **steps:** give parallel steps and runs their own database transactions ([#87](https://github.com/xtr-dev/payload-automation/issues/87)) ([a4d8063](https://github.com/xtr-dev/payload-automation/commit/a4d8063ebc350d746c31e73e5f56eb77cb16c4f3))
+- **runs:** keep _status under a fieldPolicy allowlist and document paths through relationships ([#85](https://github.com/xtr-dev/payload-automation/issues/85)) ([737edae](https://github.com/xtr-dev/payload-automation/commit/737edae0e38f91c3aae157957c01d2a1dfb6da9d))
+
+### Other
+- run the integration tests on a MongoDB replica set ([#89](https://github.com/xtr-dev/payload-automation/issues/89)) ([ee38978](https://github.com/xtr-dev/payload-automation/commit/ee389782151a3f669ac468dadd6fd828c2c68942))
+- **steps:** make the retry-delay and workflow-timeout tests independent of database speed ([#88](https://github.com/xtr-dev/payload-automation/issues/88)) ([50708fc](https://github.com/xtr-dev/payload-automation/commit/50708fc1b1438c04120d0af2e30980d4d9f9031d))
+
 ## [0.7.1](https://github.com/xtr-dev/payload-automation/compare/v0.7.0...v0.7.1) - 2026-12-10
 
 ### Fixes

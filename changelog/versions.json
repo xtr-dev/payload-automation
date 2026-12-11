@@ -3,6 +3,127 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "0.8.0",
+      "date": "2026-12-11",
+      "commit": "ee38978",
+      "breaking": true,
+      "groups": {
+        "breaking": [
+          {
+            "type": "feat",
+            "scope": "workflows",
+            "description": "per-workflow runAs (trigger user, author, system) (#86)",
+            "commit": "eb97e1e",
+            "hash": "eb97e1e528eee0e4c6cd6cd7ca9ed3cdadc1ba4f",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "features": [
+          {
+            "type": "feat",
+            "scope": "workflows",
+            "description": "per-workflow runAs (trigger user, author, system) (#86)",
+            "commit": "eb97e1e",
+            "hash": "eb97e1e528eee0e4c6cd6cd7ca9ed3cdadc1ba4f",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "feat",
+            "scope": "runs",
+            "description": "apply field rules by collection through relationships, and add allowlists (fieldPolicy) (#84)",
+            "commit": "c562a9f",
+            "hash": "c562a9f4840c714ec1d54770ee6a7de22438a127",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "fixes": [
+          {
+            "type": "fix",
+            "scope": "steps",
+            "description": "give parallel steps and runs their own database transactions (#87)",
+            "commit": "a4d8063",
+            "hash": "a4d8063ebc350d746c31e73e5f56eb77cb16c4f3",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": "runs",
+            "description": "keep _status under a fieldPolicy allowlist and document paths through relationships (#85)",
+            "commit": "737edae",
+            "hash": "737edae0e38f91c3aae157957c01d2a1dfb6da9d",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "other": [
+          {
+            "type": "ci",
+            "scope": null,
+            "description": "run the integration tests on a MongoDB replica set (#89)",
+            "commit": "ee38978",
+            "hash": "ee389782151a3f669ac468dadd6fd828c2c68942",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "test",
+            "scope": "steps",
+            "description": "make the retry-delay and workflow-timeout tests independent of database speed (#88)",
+            "commit": "50708fc",
+            "hash": "50708fc1b1438c04120d0af2e30980d4d9f9031d",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.7.1",
       "date": "2026-12-10",
       "commit": "6b0745f",
