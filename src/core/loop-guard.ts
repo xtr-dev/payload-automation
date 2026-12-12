@@ -29,10 +29,10 @@ import { getSharedState } from './shared-state.js'
  */
 
 /** Key in `req.context` under which a step's request carries its run's `WorkflowChain`. */
-export const WORKFLOW_CHAIN_CONTEXT_KEY = 'automationWorkflowChain'
+const WORKFLOW_CHAIN_CONTEXT_KEY = 'automationWorkflowChain'
 
 /** How many levels of workflows starting workflows are allowed when `loopGuard.maxDepth` is not set. */
-export const DEFAULT_MAX_DEPTH = 5
+const DEFAULT_MAX_DEPTH = 5
 
 /** The run a step belongs to, as far as the loop guard needs to know it. */
 export interface WorkflowChain {
@@ -47,7 +47,7 @@ export interface WorkflowChain {
 }
 
 /** The chain a request carries, or `undefined` for a request that does not come from a step. */
-export const readWorkflowChain = (req: Pick<PayloadRequest, 'context'> | null | undefined): undefined | WorkflowChain => {
+const readWorkflowChain = (req: Pick<PayloadRequest, 'context'> | null | undefined): undefined | WorkflowChain => {
   const value = req?.context?.[WORKFLOW_CHAIN_CONTEXT_KEY] as Partial<WorkflowChain> | undefined
   if (
     !value || typeof value !== 'object' ||

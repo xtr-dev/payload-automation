@@ -68,7 +68,7 @@ const DEFAULT_LOG_LEVEL = 'warn'
  * PAYLOAD_AUTOMATION_LOG_LEVEL and does not depend on the level of Payload's
  * own logger.
  */
-export function initializeLogger(payload: Payload): Payload['logger'] {
+function initializeLogger(payload: Payload): Payload['logger'] {
   const configured = process.env.PAYLOAD_AUTOMATION_LOG_LEVEL ||
                      process.env.PAYLOAD_AUTOMATION_LOGGING || // Legacy support
                      DEFAULT_LOG_LEVEL
@@ -114,6 +114,8 @@ export function getPluginLogger(payload: Payload): Payload['logger'] {
 /**
  * Get the plugin logger instance
  * Throws error if not initialized
+ *
+ * @internal Exported for the tests; no other module imports it.
  */
 export function getLogger(): Payload['logger'] {
   if (!loggerState.current) {

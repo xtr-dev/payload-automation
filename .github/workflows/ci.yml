@@ -26,6 +26,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Lint
         run: pnpm lint
+      - name: Unused files, dependencies and exports
+        run: pnpm knip
       - name: Typecheck
         run: npx tsc --noEmit
       - name: Type tests

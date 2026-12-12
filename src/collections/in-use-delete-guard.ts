@@ -52,7 +52,7 @@ export interface InUseDeleteGuardOptions {
  * hook notes it on the request's context for the `beforeDelete` hooks of
  * the same operation.
  */
-export const createInUseDeleteGuard = (
+const createInUseDeleteGuard = (
   options: InUseDeleteGuardOptions
 ): { beforeDelete: CollectionBeforeDeleteHook; beforeOperation: CollectionBeforeOperationHook } => ({
   beforeDelete: async ({ id, collection, req }) => {

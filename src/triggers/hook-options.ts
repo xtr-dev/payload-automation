@@ -9,7 +9,7 @@ export interface HookOption {
   description?: string
 }
 
-export interface HookOptionGroup {
+interface HookOptionGroup {
   label: string
   options: HookOption[]
 }
@@ -17,7 +17,7 @@ export interface HookOptionGroup {
 /**
  * Collection hook options grouped by category.
  */
-export const collectionHookGroups: HookOptionGroup[] = [
+const collectionHookGroups: HookOptionGroup[] = [
   {
     label: 'Document Lifecycle',
     options: [
@@ -61,7 +61,7 @@ export const collectionHookGroups: HookOptionGroup[] = [
 /**
  * Global hook options grouped by category.
  */
-export const globalHookGroups: HookOptionGroup[] = [
+const globalHookGroups: HookOptionGroup[] = [
   {
     label: 'Document Lifecycle',
     options: [
@@ -88,7 +88,7 @@ export const collectionHookOptions: HookOption[] = collectionHookGroups.flatMap(
 /**
  * Flat list of global hook options for select fields.
  */
-export const globalHookOptions: HookOption[] = globalHookGroups.flatMap(group => group.options)
+const globalHookOptions: HookOption[] = globalHookGroups.flatMap(group => group.options)
 
 /**
  * All hook values as a simple string array for validation.

@@ -44,7 +44,7 @@ const testDatabase = (dbFile: string, options: { transactions?: boolean } = {}):
  * created or indexed ("catalog changes; please retry"). Does nothing on other
  * adapters, whose schema is complete when `getPayload` resolves.
  */
-export const waitForDatabaseSchema = async (payload: Payload): Promise<void> => {
+const waitForDatabaseSchema = async (payload: Payload): Promise<void> => {
   const db = payload.db as unknown as {
     connection?: { models?: Record<string, { createCollection: () => Promise<unknown>; init: () => Promise<unknown> }> }
     name?: string

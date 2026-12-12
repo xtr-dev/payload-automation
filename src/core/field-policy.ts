@@ -27,7 +27,7 @@ import type { FieldPolicyRule, WorkflowsPluginConfig } from '../plugin/config-ty
  * Field paths as a tree: `true` marks a listed field, a nested tree a
  * container (group, array, blocks, tab) with listed fields below it.
  */
-export type PathTree = { [key: string]: PathTree | true }
+type PathTree = { [key: string]: PathTree | true }
 
 export type EntityKind = 'collection' | 'global'
 
@@ -40,7 +40,7 @@ export type EntityKind = 'collection' | 'global'
 export type PolicyCopies = WeakMap<object, unknown>
 
 /** The rule of one collection or global, as the host configured it. */
-export type EntityRule = { mode: 'allow' | 'deny'; paths: string[] }
+type EntityRule = { mode: 'allow' | 'deny'; paths: string[] }
 
 /** The plugin options that make up the policy, after validation. */
 export interface NormalizedFieldPolicy {
@@ -1030,6 +1030,8 @@ const applyEntity = (value: unknown, kind: EntityKind, slug: string, state: Appl
  * its rule removes, and with the same done to every document populated
  * inside it, to any depth. A value the policy does not touch is returned as
  * it is.
+ *
+ * @internal Exported for the tests; no other module imports it.
  */
 export const applyDocumentPolicy = (
   plans: PolicyPlans | undefined,

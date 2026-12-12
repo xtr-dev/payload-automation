@@ -33,6 +33,8 @@ const pathsByExpression = new Map<string, string[][]>()
  * each as its leading run of plain names: `trigger.doc.items[0].sku` gives
  * `['trigger', 'doc', 'items', 'sku']`. An expression that does not parse
  * has no paths; evaluating it reports the error.
+ *
+ * @internal Exported for the tests; no other module imports it.
  */
 export const extractPaths = (expression: string): string[][] => {
   const known = pathsByExpression.get(expression)

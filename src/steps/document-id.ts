@@ -9,6 +9,8 @@ const DOCUMENT_ID_STEP_TYPES: ReadonlySet<string> = new Set(['delete-document', 
 /**
  * Thrown when the `id` input of a document step does not name a document.
  * The message names the input and says what it held instead.
+ *
+ * @internal Exported for the tests; no other module imports it.
  */
 export class DocumentIdInputError extends Error {
   constructor(reason: string) {

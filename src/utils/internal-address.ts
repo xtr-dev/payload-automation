@@ -133,6 +133,8 @@ const embeddedIPv4 = (bytes: number[]): string | undefined => {
  * internet. `address` is an IPv4 or IPv6 address as text; anything else is
  * reported as `not an IP address`, so a caller that only lets public
  * addresses through never lets an unreadable one pass.
+ *
+ * @internal Exported for the tests; no other module imports it.
  */
 export const describeInternalAddress = (address: string): string | undefined => {
   const bare = bareAddress(address)
