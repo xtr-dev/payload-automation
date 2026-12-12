@@ -2,6 +2,15 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.11.0](https://github.com/xtr-dev/payload-automation/compare/v0.10.0...v0.11.0) - 2026-12-12
+
+### Features
+- add $id() for relationship values and accept them as the id of document steps ([#110](https://github.com/xtr-dev/payload-automation/issues/110)) ([4d6f77e](https://github.com/xtr-dev/payload-automation/commit/4d6f77ec01e68555a0d439053d51e5eb3587b84e))
+
+### Other
+- name the 0.11.0 section in the upgrade guide ([#111](https://github.com/xtr-dev/payload-automation/issues/111)) ([ada3256](https://github.com/xtr-dev/payload-automation/commit/ada32563763b73541d33429b67d86db92705a295))
+- correct three README claims and introduce terms at first use ([#109](https://github.com/xtr-dev/payload-automation/issues/109)) ([05909d7](https://github.com/xtr-dev/payload-automation/commit/05909d75153a72412ef4b403c684d5f9dce81406))
+
 ## [0.10.0](https://github.com/xtr-dev/payload-automation/compare/v0.9.0...v0.10.0) - 2026-12-12
 
 ### Breaking

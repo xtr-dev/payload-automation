@@ -3,6 +3,63 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "0.11.0",
+      "date": "2026-12-12",
+      "commit": "ada3256",
+      "breaking": false,
+      "groups": {
+        "features": [
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "add $id() for relationship values and accept them as the id of document steps (#110)",
+            "commit": "4d6f77e",
+            "hash": "4d6f77ec01e68555a0d439053d51e5eb3587b84e",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "other": [
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "name the 0.11.0 section in the upgrade guide (#111)",
+            "commit": "ada3256",
+            "hash": "ada32563763b73541d33429b67d86db92705a295",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "correct three README claims and introduce terms at first use (#109)",
+            "commit": "05909d7",
+            "hash": "05909d75153a72412ef4b403c684d5f9dce81406",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.10.0",
       "date": "2026-12-12",
       "commit": "1148dba",
@@ -1499,31 +1556,6 @@
               {
                 "title": "Co-authored-by",
                 "text": "Bas van den Aakster <bvdaakster@gmail.com>"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "version": "0.3.0",
-      "date": "2026-11-26",
-      "commit": "8486c0d",
-      "breaking": false,
-      "groups": {
-        "features": [
-          {
-            "type": "feat",
-            "scope": "triggers",
-            "description": "fire scheduled (cron) triggers through Payload's job scheduler (#54)",
-            "commit": "8486c0d",
-            "hash": "8486c0de92f5db5cb87deb7183f5811ef7899278",
-            "author": "Bas",
-            "breaking": false,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Opus 5.5 <noreply@anthropic.com>"
               }
             ]
           }
