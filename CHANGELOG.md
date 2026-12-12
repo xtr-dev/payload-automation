@@ -2,6 +2,28 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.10.0](https://github.com/xtr-dev/payload-automation/compare/v0.9.0...v0.10.0) - 2026-12-12
+
+### Breaking
+- keep workflows from starting themselves and limit chains of workflows ([#107](https://github.com/xtr-dev/payload-automation/issues/107)) ([e02f3dc](https://github.com/xtr-dev/payload-automation/commit/e02f3dcc3753de695449903f4b7ea38905ad512d))
+- refuse deleting a trigger or step that a workflow still uses ([#105](https://github.com/xtr-dev/payload-automation/issues/105)) ([468e64e](https://github.com/xtr-dev/payload-automation/commit/468e64e5611c9d2f66e85d28846eae0b97362ead))
+- return an empty runId when a workflow fails before its run exists ([#104](https://github.com/xtr-dev/payload-automation/issues/104)) ([97b990c](https://github.com/xtr-dev/payload-automation/commit/97b990c1f1ae72db217b002f807d2449fb458112))
+- run only published workflows ([#103](https://github.com/xtr-dev/payload-automation/issues/103)) ([c89a0b4](https://github.com/xtr-dev/payload-automation/commit/c89a0b4c7760204ba458af78a453a3e7803e1e8c))
+- fail a step whose input expression fails, and evaluate a manual trigger's condition ([#102](https://github.com/xtr-dev/payload-automation/issues/102)) ([433fc94](https://github.com/xtr-dev/payload-automation/commit/433fc94b3d7f7c3ad943518c274dfc19f2d1d5d3))
+
+### Features
+- add cancelWorkflowRun ([#106](https://github.com/xtr-dev/payload-automation/issues/106)) ([fc791c0](https://github.com/xtr-dev/payload-automation/commit/fc791c0f5333495119347574bbc094adba74525c))
+
+### Fixes
+- honour PAYLOAD_AUTOMATION_LOG_LEVEL, publish seeded workflows, and store step-name context entries ([#101](https://github.com/xtr-dev/payload-automation/issues/101)) ([ee2acdf](https://github.com/xtr-dev/payload-automation/commit/ee2acdfbc63e54213426cbf08914faa453237bf1))
+
+### Other
+- name the 0.10.0 section in UPGRADING ([#108](https://github.com/xtr-dev/payload-automation/issues/108)) ([1148dba](https://github.com/xtr-dev/payload-automation/commit/1148dbab473bc1320d797dcca03f764a1d462da8))
+- link the docs badge to plugins.xtr.dev ([#100](https://github.com/xtr-dev/payload-automation/issues/100)) ([9e180bc](https://github.com/xtr-dev/payload-automation/commit/9e180bc0c0364bf3cc68e76e636f6521db6c7729))
+- add the MIT LICENSE file, copyright xtr.dev ([#99](https://github.com/xtr-dev/payload-automation/issues/99)) ([a922ba1](https://github.com/xtr-dev/payload-automation/commit/a922ba18b69017a9597e4f343804cbf5579b7a0f))
+- title the README "Payload Automation" ([#98](https://github.com/xtr-dev/payload-automation/issues/98)) ([03a50d2](https://github.com/xtr-dev/payload-automation/commit/03a50d2f4aaf6572a590ece23ceb2e15de575f5c))
+- README logo, badges and screenshots ([#97](https://github.com/xtr-dev/payload-automation/issues/97)) ([d160758](https://github.com/xtr-dev/payload-automation/commit/d160758ab88af8e583e30c2c7a8c1aca8eee1cc9))
+
 ## [0.9.0](https://github.com/xtr-dev/payload-automation/compare/v0.8.0...v0.9.0) - 2026-12-11
 
 ### Breaking

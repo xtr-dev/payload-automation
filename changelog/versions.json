@@ -3,6 +3,277 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "0.10.0",
+      "date": "2026-12-12",
+      "commit": "1148dba",
+      "breaking": true,
+      "groups": {
+        "breaking": [
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "keep workflows from starting themselves and limit chains of workflows (#107)",
+            "commit": "e02f3dc",
+            "hash": "e02f3dcc3753de695449903f4b7ea38905ad512d",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "refuse deleting a trigger or step that a workflow still uses (#105)",
+            "commit": "468e64e",
+            "hash": "468e64e5611c9d2f66e85d28846eae0b97362ead",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "return an empty runId when a workflow fails before its run exists (#104)",
+            "commit": "97b990c",
+            "hash": "97b990c1f1ae72db217b002f807d2449fb458112",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "run only published workflows (#103)",
+            "commit": "c89a0b4",
+            "hash": "c89a0b4c7760204ba458af78a453a3e7803e1e8c",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "fail a step whose input expression fails, and evaluate a manual trigger's condition (#102)",
+            "commit": "433fc94",
+            "hash": "433fc94b3d7f7c3ad943518c274dfc19f2d1d5d3",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "features": [
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "keep workflows from starting themselves and limit chains of workflows (#107)",
+            "commit": "e02f3dc",
+            "hash": "e02f3dcc3753de695449903f4b7ea38905ad512d",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "add cancelWorkflowRun (#106)",
+            "commit": "fc791c0",
+            "hash": "fc791c0f5333495119347574bbc094adba74525c",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "refuse deleting a trigger or step that a workflow still uses (#105)",
+            "commit": "468e64e",
+            "hash": "468e64e5611c9d2f66e85d28846eae0b97362ead",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "fixes": [
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "return an empty runId when a workflow fails before its run exists (#104)",
+            "commit": "97b990c",
+            "hash": "97b990c1f1ae72db217b002f807d2449fb458112",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "run only published workflows (#103)",
+            "commit": "c89a0b4",
+            "hash": "c89a0b4c7760204ba458af78a453a3e7803e1e8c",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-Authored-By",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "fail a step whose input expression fails, and evaluate a manual trigger's condition (#102)",
+            "commit": "433fc94",
+            "hash": "433fc94b3d7f7c3ad943518c274dfc19f2d1d5d3",
+            "author": "Bas",
+            "breaking": true,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "honour PAYLOAD_AUTOMATION_LOG_LEVEL, publish seeded workflows, and store step-name context entries (#101)",
+            "commit": "ee2acdf",
+            "hash": "ee2acdfbc63e54213426cbf08914faa453237bf1",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ],
+        "other": [
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "name the 0.10.0 section in UPGRADING (#108)",
+            "commit": "1148dba",
+            "hash": "1148dbab473bc1320d797dcca03f764a1d462da8",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "link the docs badge to plugins.xtr.dev (#100)",
+            "commit": "9e180bc",
+            "hash": "9e180bc0c0364bf3cc68e76e636f6521db6c7729",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "chore",
+            "scope": null,
+            "description": "add the MIT LICENSE file, copyright xtr.dev (#99)",
+            "commit": "a922ba1",
+            "hash": "a922ba18b69017a9597e4f343804cbf5579b7a0f",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "title the README \"Payload Automation\" (#98)",
+            "commit": "03a50d2",
+            "hash": "03a50d2f4aaf6572a590ece23ceb2e15de575f5c",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "README logo, badges and screenshots (#97)",
+            "commit": "d160758",
+            "hash": "d160758ab88af8e583e30c2c7a8c1aca8eee1cc9",
+            "author": "Bas",
+            "breaking": false,
+            "notes": [
+              {
+                "title": "Co-authored-by",
+                "text": "Claude Fable 5.2 <noreply@anthropic.com>"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-11",
       "commit": "e235a02",
@@ -1247,63 +1518,6 @@
             "description": "fire scheduled (cron) triggers through Payload's job scheduler (#54)",
             "commit": "8486c0d",
             "hash": "8486c0de92f5db5cb87deb7183f5811ef7899278",
-            "author": "Bas",
-            "breaking": false,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Opus 5.5 <noreply@anthropic.com>"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "version": "0.2.0",
-      "date": "2026-11-26",
-      "commit": "7eae958",
-      "breaking": true,
-      "groups": {
-        "breaking": [
-          {
-            "type": "fix",
-            "scope": "triggers",
-            "description": "report failed run ids from triggerWorkflowById and honour enabled (#53)",
-            "commit": "7eae958",
-            "hash": "7eae9581301562924b399a2bb2bcd9ff0a3d3fc3",
-            "author": "Bas",
-            "breaking": true,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Opus 5.5 <noreply@anthropic.com>"
-              }
-            ]
-          }
-        ],
-        "fixes": [
-          {
-            "type": "fix",
-            "scope": "triggers",
-            "description": "report failed run ids from triggerWorkflowById and honour enabled (#53)",
-            "commit": "7eae958",
-            "hash": "7eae9581301562924b399a2bb2bcd9ff0a3d3fc3",
-            "author": "Bas",
-            "breaking": true,
-            "notes": [
-              {
-                "title": "Co-authored-by",
-                "text": "Claude Opus 5.5 <noreply@anthropic.com>"
-              }
-            ]
-          },
-          {
-            "type": "fix",
-            "scope": "executor",
-            "description": "capture step outputs when Payload deletes completed jobs (#52)",
-            "commit": "454ba26",
-            "hash": "454ba2603c39d85db799b13ab7b40353daa6fedb",
             "author": "Bas",
             "breaking": false,
             "notes": [
