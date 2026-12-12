@@ -24,21 +24,6 @@
       "types": "./dist/exports/client.d.ts",
       "default": "./dist/exports/client.js"
     },
-    "./rsc": {
-      "import": "./dist/exports/rsc.js",
-      "types": "./dist/exports/rsc.d.ts",
-      "default": "./dist/exports/rsc.js"
-    },
-    "./fields": {
-      "import": "./dist/exports/fields.js",
-      "types": "./dist/exports/fields.d.ts",
-      "default": "./dist/exports/fields.js"
-    },
-    "./views": {
-      "import": "./dist/exports/views.js",
-      "types": "./dist/exports/views.d.ts",
-      "default": "./dist/exports/views.js"
-    },
     "./server": {
       "import": "./dist/exports/server.js",
       "types": "./dist/exports/server.d.ts",
