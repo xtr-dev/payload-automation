@@ -237,14 +237,15 @@ describe('relationship values as IDs', () => {
       })
 
       const run = await onlyRun()
-      expect(run.stepResults?.map((step) => [step.slug, step.status, step.error])).toEqual([
-        ['capture', 'succeeded', undefined],
-        ['read-session', 'succeeded', undefined],
-        ['read-about', 'succeeded', undefined],
-        ['update-extra', 'succeeded', undefined],
-        ['delete-last-extra', 'succeeded', undefined],
-        ['create-log', 'succeeded', undefined],
-      ].map(([slug, status]) => [slug, status, expect.toSatisfy((error) => error === undefined || error === null)]))
+      // The error is part of the comparison so that a failure shows its reason.
+      expect(run.stepResults?.map((step) => [step.slug, step.status, step.error ?? null])).toEqual([
+        ['capture', 'succeeded', null],
+        ['read-session', 'succeeded', null],
+        ['read-about', 'succeeded', null],
+        ['update-extra', 'succeeded', null],
+        ['delete-last-extra', 'succeeded', null],
+        ['create-log', 'succeeded', null],
+      ])
 
       // What the trigger delivered: an ID at depth 0, the document otherwise.
       const captured = capturedInputs[0]
