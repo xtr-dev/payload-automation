@@ -38,6 +38,7 @@ import { canReceiveStepInput, expectStepOutput, releaseStepOutput } from './step
 import {getPluginConfig} from "../plugin/get-plugin-config.js";
 import {WorkflowsPluginConfig} from "../plugin/config-types.js";
 import { describeError } from '../utils/describe-error.js'
+import { resolveDocumentIdInput } from '../steps/document-id.js'
 import { draftWorkflowMessage, isDraftWorkflow } from './workflow-status.js'
 import { cancelledInThisProcess, registerCancellableRun } from './cancel-workflow-run.js'
 import { normalizeDepth, type WorkflowChain, withWorkflowChain } from './loop-guard.js'
@@ -717,6 +718,11 @@ export class WorkflowExecutor {
     let rawInput: Record<string, unknown>
     try {
       rawInput = await this.resolveStepInput(step.config, this.stepInputContext(context))
+      // The `id` of a document step is reduced to the ID here, where the
+      // configuration is at hand: an `id` that was configured and came out
+      // empty must fail the step instead of letting it act on other
+      // documents (see `resolveDocumentIdInput`).
+      rawInput = resolveDocumentIdInput(step.stepType, step.config, rawInput)
     } catch (error) {
       if (run.closed) {
         return result

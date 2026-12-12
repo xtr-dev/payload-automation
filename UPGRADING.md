@@ -6,6 +6,27 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
+## Unreleased
+
+### A document step whose `id` comes out empty fails
+
+The `read-document`, `update-document` and `delete-document` steps now check their `id` input before they run.
+
+What changes:
+
+- **A step with an `id` expression that evaluates to nothing fails**, with `Input "id" is empty: its expression evaluated to no value, so there is no document to act on`. Until now a `read-document` step in that case ran its `where` query instead, and without `where` it returned the first 10 documents of the collection, with the first of them as `doc`. A `delete-document` step with both `id` and `where` deleted the matches of `where`. An `update-document` step already failed, with `Document ID is required`.
+- **An `id` that is a document or a `{ relationTo, value }` relationship value is accepted**, and the step uses its ID. Until now the step looked up the text `[object Object]` as the ID and failed.
+- **Any other object, a list or a boolean as `id` fails** with `Input "id" is not a document ID: got …`.
+- The stored input of such a step shows the ID, also when the expression returned a document.
+
+What to do:
+
+- **A step of yours relied on an empty `id` to fall back to `where`:** give the two cases a step each, and a `condition` on both. A step without an `id` reads or deletes by `where` as before.
+- **You test relationship values with `$type(…) = "object"`:** nothing. The expression gives the same result. `$id(value)` is the shorter form, see [Relationship fields](./README.md#relationship-fields).
+- **An expression of yours binds its own `$id` variable:** nothing. A variable an expression binds itself takes precedence over the new function.
+
+No schema change.
+
 ## 0.10.0
 
 ### Workflows no longer start themselves, and chains of workflows are limited

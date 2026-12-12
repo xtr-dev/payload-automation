@@ -1,19 +1,24 @@
 import type { TaskHandler } from "payload"
 
 import { describeStepError, getRunAs } from '../core/run-as.js'
+import { documentIdInput } from './document-id.js'
 
 export const updateDocumentHandler: TaskHandler<'update-document'> = async ({ input, req }) => {
   if (!input) {
     throw new Error('No input provided')
   }
 
-  const { id, collectionSlug, data, draft, locale } = input
+  const { id: idInput, collectionSlug, data, draft, locale } = input
 
   if (!collectionSlug || typeof collectionSlug !== 'string') {
     throw new Error('Collection slug is required')
   }
 
-  if (!id) {
+  // An ID, or the ID of the document or relationship value that was passed.
+  // Anything else (an object without an id, a list) is refused here.
+  const id = documentIdInput(idInput)
+
+  if (id === undefined) {
     throw new Error('Document ID is required')
   }
 

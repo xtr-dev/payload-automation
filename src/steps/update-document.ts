@@ -18,7 +18,7 @@ export const UpdateDocumentStepTask = {
       name: 'id',
       type: 'text',
       admin: {
-        description: 'The ID of the document to update. Use whole-string JSONata templates to reference IDs (e.g., "{{trigger.doc.id}}" or "{{steps.previousStep.output.id}}")'
+        description: 'The ID of the document to update. Use whole-string JSONata templates to reference IDs (e.g., "{{trigger.doc.id}}" or "{{steps.previousStep.output.id}}"). A relationship value works as it is, whether it is an ID or the populated document'
       },
       required: true
     },
