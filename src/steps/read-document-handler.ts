@@ -1,17 +1,22 @@
 import type { TaskHandler } from "payload"
 
 import { describeStepError, getRunAs } from '../core/run-as.js'
+import { documentIdInput } from './document-id.js'
 
 export const readDocumentHandler: TaskHandler<'read-document'> = async ({ input, req }) => {
   if (!input) {
     throw new Error('No input provided')
   }
 
-  const { id, collectionSlug, depth, limit, locale, sort, where } = input
+  const { id: idInput, collectionSlug, depth, limit, locale, sort, where } = input
 
   if (!collectionSlug || typeof collectionSlug !== 'string') {
     throw new Error('Collection slug is required')
   }
+
+  // An ID, or the ID of the document or relationship value that was passed.
+  // Anything else (an object without an id, a list) is refused here.
+  const id = documentIdInput(idInput)
 
   // Who the workflow acts as: full access under "system", otherwise the
   // run-as user with the host's access control applied (see getRunAs).
@@ -19,7 +24,7 @@ export const readDocumentHandler: TaskHandler<'read-document'> = async ({ input,
 
   try {
     // If ID is provided, find by ID
-    if (id) {
+    if (id !== undefined) {
       const result = await req.payload.findByID({
         id: id.toString(),
         collection: collectionSlug,

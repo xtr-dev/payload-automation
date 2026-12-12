@@ -293,7 +293,27 @@ Step inputs and conditions use [JSONata](https://docs.jsonata.org), a query lang
 | `trigger.firedTrigger` | The trigger document that fired (hook, webhook and scheduled triggers) |
 | `steps.<slug>.output`, `steps.<slug>.state`, `steps.<slug>.error` | Output, state and error of an earlier workflow step, by its `slug`. `state` has the values of a step's [status](#runs-and-statuses) |
 
-A slug with a hyphen must be quoted with backticks, because JSONata reads `-` as minus: `` {{steps.`send-email`.output.messageId}} ``. A step is also available under its step name when that does not collide with a slug; quote a name with spaces the same way. Besides JSONata's own functions, expressions can call `$now()` (ISO time), `$timestamp()` (milliseconds), `$uuid()`, `$default(value, fallback)`, `$coalesce(a, b, ...)`, `$json(string)`, `$stringify(value)`, `$keys(obj)`, `$values(obj)`, `$has(obj, key)`, and `$env(name)`, which returns an environment variable only when its name starts with `PUBLIC_`.
+A slug with a hyphen must be quoted with backticks, because JSONata reads `-` as minus: `` {{steps.`send-email`.output.messageId}} ``. A step is also available under its step name when that does not collide with a slug; quote a name with spaces the same way. Besides JSONata's own functions, expressions can call `$now()` (ISO time), `$timestamp()` (milliseconds), `$uuid()`, `$default(value, fallback)`, `$coalesce(a, b, ...)`, `$json(string)`, `$stringify(value)`, `$keys(obj)`, `$values(obj)`, `$has(obj, key)`, `$id(value)` for [relationship fields](#relationship-fields), and `$env(name)`, which returns an environment variable only when its name starts with `PUBLIC_`.
+
+### Relationship fields
+
+Payload gives a relationship or upload field as an ID or as the related document, depending on the `depth` of the operation that produced the document: a save at depth 0 gives `trigger.doc.author` as `7`, the same save at the default depth of 2 gives `{ id: 7, name: … }`. `$id(value)` returns the ID in both cases, so the expression does not have to test which one it got.
+
+```typescript
+{
+  authorId: '{{$id(trigger.doc.author)}}',        // 7 from 7 and from { id: 7, name: … }
+  ownerId: '{{$id(trigger.doc.owner)}}',          // 7 from { relationTo: 'users', value: 7 } and from a populated value
+  ownerCollection: '{{trigger.doc.owner.relationTo}}',
+  tagIds: '{{$id(trigger.doc.tags)}}',            // a hasMany field gives a list of IDs
+  productIds: '{{[trigger.doc.items.$id(product)]}}', // a relationship in each row of an array field
+}
+```
+
+The ID keeps its type: a number on Postgres and SQLite, a string on MongoDB. An empty relationship gives `null`, or nothing when the field is missing. A value that is neither an ID nor a document, such as an object without an `id`, fails the expression.
+
+The `id` input of the `read-document`, `update-document` and `delete-document` steps takes a relationship value as it is, so `id: '{{trigger.doc.author}}'` needs no `$id`. Neither does a relationship field in the `data` of `create-document` and `update-document`, because Payload accepts a document where it expects an ID. Use `$id` where the ID goes anywhere else: a `where` query, a URL, a comparison in a condition.
+
+`trigger.doc` of an `afterChange`, `afterRead` or `afterDelete` hook follows the `depth` of the operation in this way. `trigger.previousDoc` and `trigger.data` have IDs at any depth.
 
 **When an expression fails.** An expression is stopped after 5 seconds. A condition that fails or times out counts as false. A step input expression that does not parse, fails or times out fails its step before the step's task runs: the step is recorded as `failed` with an error that names the input (`The expression in input "body.id" could not be evaluated: …`), the step's retry policy does not apply, and the workflow's `errorHandling` decides what happens to the run. One that evaluates to nothing is not a failure and leaves the key out. To pass text that starts with `{{` and ends with `}}` to a step as written, make it a JSONata string: `{{"{{name}} and {{site}}"}}`.
 
@@ -307,12 +327,18 @@ Pass the ones you use in `steps`. All are exported from `@xtr-dev/payload-automa
 |---|---|---|---|
 | `http-request-step` (`HttpRequestStepTask`) | `url`, `method` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`; default `GET`), `headers`, `body` (sent with POST, PUT and PATCH; an object is sent as JSON), `timeout` (ms, default 30000), `authentication` (`{ type: 'bearer', token }`, `{ type: 'basic', username, password }` or `{ type: 'apikey', headerName, headerValue }`), `failOnErrorStatus` (default `true`), `retries` (0 to 5), `retryDelay` (ms, default 1000) | `status`, `statusText`, `headers` (names in lower case), `body` (the response text), `data` (the parsed body when the response is JSON, else `null`), `duration` | The URL is missing or invalid, the address is [internal and not allowed](#security), the request cannot be made or times out, or **the response status is 4xx or 5xx**. With `failOnErrorStatus: false` a response never fails the step: test `steps.<slug>.output.status` in a condition |
 | `create-document` (`CreateDocumentStepTask`) | `collectionSlug`, `data`, `draft`, `locale` | `id`, `doc` | Input is missing, or Payload refuses (validation, access) |
-| `read-document` (`ReadDocumentStepTask`) | `collectionSlug`, and `id` or `where`; `limit` (default 10), `sort`, `locale`, `depth` | `docs` (always a list), `doc` (the document with that `id`, or the first match, or `null`), `totalDocs` | `collectionSlug` is missing, the `id` does not exist, or access is denied. No match for `where` is not a failure |
-| `update-document` (`UpdateDocumentStepTask`) | `collectionSlug`, `id`, `data`, `draft`, `locale` | `id`, `doc` | Input is missing, or Payload refuses |
-| `delete-document` (`DeleteDocumentStepTask`) | `collectionSlug`, and `id` or `where` (at most 1000 matches) | `deletedCount`, `doc` (the deleted document; a list with `where`) | Neither `id` nor `where` is given, or Payload refuses |
+| `read-document` (`ReadDocumentStepTask`) | `collectionSlug`, and `id` or `where`; `limit` (default 10), `sort`, `locale`, `depth` | `docs` (always a list), `doc` (the document with that `id`, or the first match, or `null`), `totalDocs` | `collectionSlug` is missing, the `id` does not exist, [is empty or is not an ID](#when-the-id-input-is-empty), or access is denied. No match for `where` is not a failure |
+| `update-document` (`UpdateDocumentStepTask`) | `collectionSlug`, `id`, `data`, `draft`, `locale` | `id`, `doc` | Input is missing, the `id` [is empty or is not an ID](#when-the-id-input-is-empty), or Payload refuses |
+| `delete-document` (`DeleteDocumentStepTask`) | `collectionSlug`, and `id` or `where` (at most 1000 matches) | `deletedCount`, `doc` (the deleted document; a list with `where`) | Neither `id` nor `where` is given, the `id` [is empty or is not an ID](#when-the-id-input-is-empty), or Payload refuses |
 | `send-email` (`SendEmailStepTask`) | `to`, `subject`, `text` or `html`, `from`, `cc`, `bcc` (lists) | `messageId`, `response` | `to`, `subject` or the content is missing, or Payload's email adapter throws |
 
 Only `http-request-step` has the `-step` suffix. A failed HTTP step's `error` is the reason: `HTTP 503 Service Unavailable`, `Request timeout after 30000ms`, `Network error: connect ECONNREFUSED …`, `Request refused: …`. Its `retries` re-send the request inside one attempt of the step: after network errors and timeouts, and after 408, 429 and 5xx responses unless `failOnErrorStatus` is `false`. Details: [http-request-step.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/http-request-step.md).
+
+#### When the `id` input is empty
+
+The `id` of `read-document`, `update-document` and `delete-document` is an ID, a document, or a [relationship value](#relationship-fields). When a step has an `id` and its expression evaluates to nothing, for example `{{trigger.doc.author}}` on a document without an author, the step fails with `Input "id" is empty: its expression evaluated to no value, so there is no document to act on`. It does not fall back to `where`. A value that holds no ID, such as a list or an object without an `id`, fails the step with a message that says what it got: `Input "id" is not a document ID: got an object without an "id". Pass an ID, a document or a relationship value`. Both failures happen before the step's task runs, so the step's retry policy does not apply.
+
+To read or delete by `where`, leave `id` out of the step.
 
 ### Custom step types
 

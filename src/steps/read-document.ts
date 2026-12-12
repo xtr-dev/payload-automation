@@ -18,7 +18,7 @@ export const ReadDocumentStepTask = {
       name: 'id',
       type: 'text',
       admin: {
-        description: 'The ID of a specific document to read. Use a whole-string JSONata template (e.g., "{{trigger.doc.relatedId}}"). Leave empty to find multiple.'
+        description: 'The ID of a specific document to read. Use a whole-string JSONata template (e.g., "{{trigger.doc.id}}"). A relationship value works as it is, whether it is an ID or the populated document (e.g., "{{trigger.doc.author}}"). Leave empty to find multiple.'
       }
     },
     {

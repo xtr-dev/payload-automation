@@ -18,7 +18,7 @@ export const DeleteDocumentStepTask = {
       name: 'id',
       type: 'text',
       admin: {
-        description: 'The ID of a specific document to delete. Use a whole-string JSONata template (e.g., "{{trigger.doc.id}}"). Leave empty to delete multiple.'
+        description: 'The ID of a specific document to delete. Use a whole-string JSONata template (e.g., "{{trigger.doc.id}}"). A relationship value works as it is, whether it is an ID or the populated document. Leave empty to delete multiple.'
       }
     },
     {

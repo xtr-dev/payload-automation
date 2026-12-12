@@ -2,6 +2,8 @@ import jsonata from 'jsonata'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type {Payload} from "payload";
 
+import { readRelationshipId } from '../utils/relationship-id.js'
+
 /**
  * Expression engine using JSONata for safe, sandboxed expression evaluation.
  * Used for both conditions and data transformation in workflows.
@@ -104,6 +106,36 @@ function timeboxExpression(expr: jsonata.Expression): void {
     state.depth--
     checkRunaway()
   })
+}
+
+/**
+ * `$id(value)`: the ID a Payload relationship or upload value refers to.
+ *
+ * Payload delivers such a value as an ID or as the populated document,
+ * depending on the `depth` of the operation that produced the document, and
+ * as `{ relationTo, value }` for a relationship to several collections.
+ * `$id` returns the ID for all of them, with the type it has (a number stays
+ * a number), and maps over a list, for `hasMany` fields. An empty value
+ * (`null`, `''`, or nothing at all) is returned as it is, and a
+ * `{ relationTo, value }` without a value gives `null`.
+ *
+ * Throws for a value that is neither: an object without an `id`, a boolean.
+ * Returning nothing instead would hide the mistake until a step acts on an
+ * empty ID.
+ */
+const relationshipIdFunction = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(relationshipIdFunction)
+  }
+  const result = readRelationshipId(value)
+  if (result.kind === 'id') {
+    return result.id
+  }
+  if (result.kind === 'empty') {
+    // `{ relationTo, value: null }` refers to nothing: null, not the wrapper.
+    return typeof value === 'object' ? null : value
+  }
+  throw new Error(`$id expects an ID, a document or a relationship value, and got ${result.found}`)
 }
 
 /**
@@ -218,6 +250,11 @@ function registerCustomFunctions(expr: jsonata.Expression): void {
     }
     return null
   }, '<x+:x>')
+
+  // $id(value) - ID of a relationship value, whichever shape it has. No
+  // signature: with one, JSONata rejects the call for a missing value, and
+  // an empty relationship has to come through as empty.
+  expr.registerFunction('id', relationshipIdFunction)
 }
 
 /**
