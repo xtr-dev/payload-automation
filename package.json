@@ -3,7 +3,7 @@
   "version": "0.11.0",
   "description": "PayloadCMS Automation Plugin - Comprehensive workflow automation system with visual workflow building, execution tracking, and step types",
   "license": "MIT",
-  "author": "XTR Development",
+  "author": "xtr.dev",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/xtr-dev/payload-automation.git"
