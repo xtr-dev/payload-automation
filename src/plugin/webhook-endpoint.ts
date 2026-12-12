@@ -12,7 +12,7 @@ import { normalizeWebhookPath, webhookSecretMatches } from '../utils/webhook.js'
  * its API route, so a trigger with webhookPath "my-webhook" is served at
  * POST /api/automation/webhooks/my-webhook.
  */
-export const WEBHOOK_ENDPOINT_PATH = '/automation/webhooks/:webhookPath'
+const WEBHOOK_ENDPOINT_PATH = '/automation/webhooks/:webhookPath'
 
 interface WebhookTriggerDoc {
   id: number | string

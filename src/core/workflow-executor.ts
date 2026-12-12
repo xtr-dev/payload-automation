@@ -103,15 +103,15 @@ export type ResolvedStep = {
 }
 
 /** Retries and delay used when retrying is switched on but the number field is empty. */
-export const DEFAULT_MAX_RETRIES = 3
-export const DEFAULT_RETRY_DELAY_MS = 1000
+const DEFAULT_MAX_RETRIES = 3
+const DEFAULT_RETRY_DELAY_MS = 1000
 
 /**
  * Default for `execution.maxInProcessRetryDelay`: in queue mode, a retry delay
  * longer than this is not slept through inside the job but handed back to the
  * jobs queue (see `WorkflowExecutor.suspendForRetry`).
  */
-export const DEFAULT_MAX_IN_PROCESS_RETRY_DELAY_MS = 5000
+const DEFAULT_MAX_IN_PROCESS_RETRY_DELAY_MS = 5000
 
 /**
  * Longest delay a Node.js timer supports (2^31 - 1 ms, about 24.8 days).
@@ -131,6 +131,8 @@ const nonNegativeInteger = (value: unknown, fallback: number): number =>
  * - Any other step is retried only when the workflow's `errorHandling` is
  *   `'retry'`, with the workflow's `maxRetries` and `retryDelay`.
  * - Otherwise the step is not retried.
+ *
+ * @internal Exported for the tests; no other module imports it.
  */
 export const resolveRetryPolicy = (
   step: { maxRetries?: null | number; retryDelay?: null | number; retryOnFailure?: boolean | null },
@@ -150,7 +152,7 @@ export const resolveRetryPolicy = (
 const CANCELLED_REASON = 'Workflow run cancelled'
 
 /** Thrown inside the executor when a run exceeds its workflow's `timeout`. */
-export class WorkflowTimeoutError extends Error {
+class WorkflowTimeoutError extends Error {
   constructor(public readonly timeoutMs: number) {
     super(`Workflow timed out after ${timeoutMs} ms`)
     this.name = 'WorkflowTimeoutError'

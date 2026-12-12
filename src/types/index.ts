@@ -12,4 +12,4 @@
 // These interfaces have been removed to avoid duplication and inconsistencies
 // Import them from 'payload' or the generated payload-types.ts file instead
 
-export type { WorkflowsPluginConfig, SeedWorkflow } from '../plugin/config-types.js'
+export type { SeedWorkflow } from '../plugin/config-types.js'

@@ -25,8 +25,6 @@ import { getSharedState } from './shared-state.js'
  */
 export type RunAsMode = 'author' | 'system' | 'trigger-user'
 
-export const RUN_AS_MODES: readonly RunAsMode[] = ['author', 'trigger-user', 'system']
-
 /**
  * Trigger types that fire without a request by a user. A workflow with such
  * a trigger cannot run as the trigger user, because there never is one.
@@ -176,7 +174,7 @@ const internalRequest = (req: PayloadRequest, user: null | RequestUser): Payload
  * long after that request, and what a user may do must be decided on the
  * account as it is now, not on a copy.
  */
-export const loadRunAsUser = async (
+const loadRunAsUser = async (
   payload: Payload,
   ref: RunAsUserRef,
   req: PayloadRequest

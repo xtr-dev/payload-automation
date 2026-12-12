@@ -3,5 +3,20 @@ node_modules/
 .idea/
 payload-docs
 dist/
-/dev/payload.db
 *.tsbuildinfo
+*.tgz
+.DS_Store
+
+# Local environment files. The .env.example files are the committed templates.
+.env
+.env.*
+!.env.example
+
+# The dev app's SQLite database and uploaded media.
+/dev/data/
+/dev/media/
+/dev/payload.db
+
+# Test output.
+coverage/
+test-results/

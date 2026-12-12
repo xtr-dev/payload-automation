@@ -6,6 +6,7 @@ Guidance for AI agents working in this repository. User-facing behavior is docum
 
 - `pnpm install --frozen-lockfile` - install (pnpm only)
 - `pnpm lint` - ESLint; must report 0 errors
+- `pnpm knip` - [knip](https://knip.dev) in default and production mode (`knip.jsonc`): unused files, dependencies and exports; must report nothing
 - `npx tsc --noEmit` - typecheck
 - `pnpm test:types` - type tests (`type-tests/`, `tsconfig.type-test.json`)
 - `pnpm test:int` - vitest: unit tests (`src/**/*.test.ts`, `tests/*.test.ts`, `test/*.spec.ts`) and integration tests against a real Payload + SQLite (`tests/int/*.int.spec.ts`)
@@ -13,7 +14,7 @@ Guidance for AI agents working in this repository. User-facing behavior is docum
 - `pnpm build` - copyfiles, `tsc` declarations, SWC to `dist/`
 - `pnpm dev` - dev app in `dev/` (Next.js, SQLite); `pnpm dev:generate-types` regenerates `dev/payload-types.ts`
 
-CI (`.github/workflows/ci.yml`) runs lint, typecheck, type tests, integration tests (SQLite) and the build on every PR, plus the integration tests on a Postgres 16 service container without extensions and on a MongoDB 7 replica set. Playwright e2e (`pnpm test:e2e`) is not run in CI.
+CI (`.github/workflows/ci.yml`) runs lint, knip, typecheck, type tests, integration tests (SQLite) and the build on every PR, plus the integration tests on a Postgres 16 service container without extensions and on a MongoDB 7 replica set.
 
 ## Architecture
 

@@ -15,13 +15,13 @@ import {
   selectMatchingTriggers
 } from './trigger-cache.js'
 
-export type TriggerType = 'collection' | 'global'
+type TriggerType = 'collection' | 'global'
 
 /**
  * Logged when a hook fires on a request whose database transaction has
  * already ended, in which case its workflows are not started.
  */
-export const TRANSACTION_ENDED_IN_HOOK =
+const TRANSACTION_ENDED_IN_HOOK =
   'Workflow not started: the database transaction of the request that fired the trigger has already ended, so the change it made may have been rolled back'
 
 /**
@@ -60,7 +60,7 @@ export interface TriggerConfig {
  * Creates a unified hook handler for both collection and global triggers.
  * Works with the new relationship-based data model where triggers are a separate collection.
  */
-export const createTriggerHook = (config: TriggerConfig) => {
+const createTriggerHook = (config: TriggerConfig) => {
   const { type, slug, hookType } = config
 
   // Build context based on trigger type. JSONata conditions and step inputs

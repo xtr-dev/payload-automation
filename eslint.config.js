@@ -51,7 +51,6 @@ export default [
                     // refuses to lint at all once the limit is passed.
                     maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 100,
                     allowDefaultProject: [
-                        'scripts/*.ts',
                         '*.js',
                         '*.mjs',
                         '*.spec.ts',

@@ -28,8 +28,6 @@ import { withTriggerCacheInvalidation } from './trigger-cache.js'
 import { createCollectionTriggerHook, createGlobalTriggerHook } from './trigger-hook.js'
 import { webhookEndpoint } from './webhook-endpoint.js'
 
-export { getLogger } from './logger.js'
-
 const applyCollectionsConfig = <T extends string>(
   pluginOptions: WorkflowsPluginConfig<T>,
   config: Config

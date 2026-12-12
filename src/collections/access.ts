@@ -15,7 +15,7 @@ import type { AutomationCollectionSlug, WorkflowsPluginConfig } from '../plugin/
  * application's privileges, so "any logged-in user" is not a safe bar.
  * Payload's config sanitizer guarantees `admin.user` is set at runtime.
  */
-export const isAdminUser = async ({ req }: { req: PayloadRequest }): Promise<boolean> => {
+const isAdminUser = async ({ req }: { req: PayloadRequest }): Promise<boolean> => {
   if (req.user == null) {
     return false
   }
@@ -69,7 +69,7 @@ type CollectionAccess = NonNullable<CollectionConfig['access']>
  * the first refusal, so a cheap identity check placed first spares the
  * database queries that later functions may run.
  */
-export const allOf = (...accessFns: Access[]): Access => async (args) => {
+const allOf = (...accessFns: Access[]): Access => async (args) => {
   const constraints: Where[] = []
   for (const accessFn of accessFns) {
     const result = await accessFn(args)

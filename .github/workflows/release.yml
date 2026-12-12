@@ -30,5 +30,4 @@ jobs:
       dry-run: ${{ inputs.dry-run }}
       release-as: ${{ inputs.release-as }}
       preid: ${{ inputs.preid }}
-      # pnpm test also runs Playwright e2e, which needs a browser and a running dev server.
       check: pnpm lint && pnpm test:int

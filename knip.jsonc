@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "entry": [
+    // The published entry points. package.json `exports` names the built files
+    // in dist/, which knip cannot map back to src/ because the output directory
+    // is passed to tsc on the command line and is not in tsconfig.json.
+    "src/index.ts!",
+    "src/exports/*.ts!",
+    // The dev app (`pnpm dev`): its Payload config and the files Next loads by
+    // their name. The app lives in dev/ and not in the package root, so knip's
+    // Next plugin finds next.config.mjs but not the routes.
+    "dev/payload.config.ts",
+    "dev/app/**/{layout,page,not-found,route}.{ts,tsx}",
+    // Type-checked by `pnpm test:types` (tsconfig.type-test.json), imported by nothing.
+    "type-tests/**/*.test-d.ts"
+  ],
+  // Written by `pnpm dev:generate-types`. Nothing imports it: it types the dev
+  // app by augmenting the `payload` module (`declare module 'payload'`).
+  "ignore": ["dev/payload-types.ts"],
+  "project": [
+    "src/**/*.{ts,tsx}!",
+    "dev/**/*.{ts,tsx,js,mjs}",
+    "test/**/*.ts",
+    "tests/**/*.ts",
+    "type-tests/**/*.ts"
+  ]
+}

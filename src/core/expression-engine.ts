@@ -259,6 +259,8 @@ function registerCustomFunctions(expr: jsonata.Expression): void {
 
 /**
  * Evaluate a JSONata expression against a context
+ *
+ * @internal Exported for the tests; no other module imports it.
  */
 export async function evaluate(
   expression: string,
@@ -360,6 +362,8 @@ export const stepInputExpression = (value: string): string | undefined => {
  * the message ends up on the stored run, and an expression can spell out a
  * value (a token joined to a header, say) that the stored input would show
  * as a placeholder.
+ *
+ * @internal Exported for the tests; no other module imports it.
  */
 export class StepInputExpressionError extends Error {
   constructor(public readonly inputPath: string, reason: string) {
@@ -387,7 +391,7 @@ const reasonOf = (error: unknown): string => {
  *
  * `path` is where `template` sits in the step's input, for that error.
  */
-export async function transform(
+async function transform(
   template: unknown,
   context: ExpressionContext,
   options: EvaluateOptions = {},
@@ -437,21 +441,4 @@ export async function resolveStepInput(
   }
 
   return result
-}
-
-/**
- * Clear the expression cache
- */
-export function clearCache(): void {
-  expressionCache.clear()
-}
-
-/**
- * Get cache statistics
- */
-export function getCacheStats(): { size: number; maxSize: number } {
-  return {
-    size: expressionCache.size,
-    maxSize: MAX_CACHE_SIZE
-  }
 }
