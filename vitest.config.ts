@@ -4,6 +4,12 @@ import { defineConfig } from 'vitest/config'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 
+// Keep vitest at version 4 or newer. Version 3 gave a worker 60 seconds to
+// read the answer to each progress report it sent to the main process, and
+// reported an unhandled "[vitest-worker]: Timeout calling onTaskUpdate" when
+// it could not, which failed the run although every test passed. The
+// integration tests keep a worker's event loop busy for that long when the
+// machine or its disk is slow. Version 4 has no such timeout.
 export default defineConfig({
   // Keep the cache inside this package. A bare `vitest` otherwise walks up to
   // a workspace-level config and tries to write node_modules/.vite-temp there.
