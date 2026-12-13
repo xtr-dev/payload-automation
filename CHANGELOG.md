@@ -2,6 +2,16 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.12.0](https://github.com/xtr-dev/payload-automation/compare/v0.11.0...v0.12.0) - 2026-12-13
+
+### Breaking
+- remove the empty ./rsc, ./views and ./fields entry points ([#114](https://github.com/xtr-dev/payload-automation/issues/114)) ([89e92d3](https://github.com/xtr-dev/payload-automation/commit/89e92d3ea5d9ca475ef7767a64d1b498b1c8c037))
+
+### Other
+- name the 0.12.0 section in the upgrade guide ([#115](https://github.com/xtr-dev/payload-automation/issues/115)) ([9ca6dd9](https://github.com/xtr-dev/payload-automation/commit/9ca6dd90b3d91e0abce3b35725d740113ea1fac7))
+- set the package author to xtr.dev ([#113](https://github.com/xtr-dev/payload-automation/issues/113)) ([603c30c](https://github.com/xtr-dev/payload-automation/commit/603c30c1b428c52792bf429e461056147bd85005))
+- add knip, drop unused code and dependencies, untrack local files ([#112](https://github.com/xtr-dev/payload-automation/issues/112)) ([5e25fe0](https://github.com/xtr-dev/payload-automation/commit/5e25fe0b256928c989c5eff02c63d7f1a46ca09d))
+
 ## [0.11.0](https://github.com/xtr-dev/payload-automation/compare/v0.10.0...v0.11.0) - 2026-12-12
 
 ### Features
