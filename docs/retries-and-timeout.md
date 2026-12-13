@@ -44,6 +44,8 @@ A step only counts as failed after its last attempt failed. The workflow's `erro
 
 Under `continue`, a dependent workflow step that has its own `condition` is not skipped automatically; its condition decides. A workflow step with a dependency on a step with the slug `fetch-user` and the condition `` steps.`fetch-user`.state = 'failed' `` runs only when `fetch-user` fails, which makes it an error handler.
 
+The same rule applies to a condition that says nothing about the dependency: a workflow step that depends on `fetch-user` and has the condition `trigger.doc.total > 100` runs for a large order after `fetch-user` failed, and reads nothing from `` steps.`fetch-user`.output ``. To keep such a step from running without its dependency, add the dependency's state to the condition: `` trigger.doc.total > 100 and steps.`fetch-user`.state = 'succeeded' ``.
+
 A dependency on a slug that does not exist, or a cycle of dependencies, fails the run under every setting.
 
 ## Timeout

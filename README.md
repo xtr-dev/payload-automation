@@ -383,7 +383,11 @@ handler: async ({ req }) => {
 
 Workflow steps without `dependencies` run in parallel, whatever their position in the list. `dependencies` lists the slugs of the workflow steps a step waits for; it starts when all of them are done. Slugs must be unique within a workflow and are compared exactly, and a dependency on an unknown slug or a cycle fails the run.
 
-When a step fails, the workflow's `errorHandling` decides: `stop` (default) fails the run; `continue` runs the steps that do not depend on the failed one, records its dependents as `skipped`, and ends the run as `completed`; `retry` first retries every failing step (by default 3 times, 1 s apart) and then fails the run. A step document can carry its own retry settings (`retryOnFailure`, `maxRetries`, `retryDelay`), and a workflow's `timeout` (default 300000 ms) limits the whole run. All rules: [retries-and-timeout.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/retries-and-timeout.md).
+When a step fails, the workflow's `errorHandling` decides: `stop` (default) fails the run; `continue` runs the steps that do not depend on the failed one, records its dependents as `skipped`, and ends the run as `completed`; `retry` first retries every failing step (by default 3 times, 1 s apart) and then fails the run.
+
+Under `continue`, a dependent step with a `condition` of its own is not skipped: its condition decides whether it runs. That is what lets a step with the condition `steps.<slug>.state = "failed"` handle the failure of the step it depends on. It also means that a dependent step whose condition is about something else, such as `trigger.doc.total > 100`, runs after its dependency failed, without that step's output. Add `and steps.<slug>.state = "succeeded"` to such a condition.
+
+A step document can carry its own retry settings (`retryOnFailure`, `maxRetries`, `retryDelay`), and a workflow's `timeout` (default 300000 ms) limits the whole run. All rules: [retries-and-timeout.md](https://github.com/xtr-dev/payload-automation/blob/main/docs/retries-and-timeout.md).
 
 ## Runs and statuses
 
@@ -399,7 +403,7 @@ Every execution is a document in `workflow-runs` (admin panel: **Automation > Wo
 | `succeeded` | | The task returned an output |
 | `failed` | A step failed under `stop` or `retry`, the run timed out, or it could not start (for example its run-as user no longer exists). `error` has the reason | The last attempt failed; `error` has the message |
 | `cancelled` | Your code called [`cancelWorkflowRun`](https://github.com/xtr-dev/payload-automation/blob/main/docs/runs.md#cancelling-a-run) before the run had finished | |
-| `skipped` | | Its condition was false, a step it depends on failed, or the run was cancelled before the step started |
+| `skipped` | | Its condition was false, a step it depends on failed under `errorHandling: 'continue'` and the step has no condition of its own, or the run was cancelled before the step started |
 
 The stored field is called `status` in both places. Expressions read a step's status as `steps.<slug>.state`, and a task handler returns it as `state`: the same values under another name.
 

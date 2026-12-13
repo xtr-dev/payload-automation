@@ -203,7 +203,7 @@ export const createWorkflowCollection = (
             name: 'errorHandling',
             type: 'select',
             admin: {
-              description: 'What happens when a step fails. "Stop": the run fails at the first failed step. "Continue": the remaining steps still run, except those that depend on the failed step, and the run ends as completed. "Retry": every step is retried with the settings below, and the run fails when a step still fails after its last retry. A step with its own "Retry this step if it fails" setting is retried with that step\'s settings under all three options, and only counts as failed after its last retry.',
+              description: 'What happens when a step fails. "Stop": the run fails at the first failed step. "Continue": the remaining steps still run, except those that depend on the failed step and have no condition of their own, and the run ends as completed. "Retry": every step is retried with the settings below, and the run fails when a step still fails after its last retry. A step with its own "Retry this step if it fails" setting is retried with that step\'s settings under all three options, and only counts as failed after its last retry.',
             },
             defaultValue: 'stop',
             options: [
