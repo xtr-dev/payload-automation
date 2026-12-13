@@ -38,7 +38,7 @@ workflowsPlugin({
 ## Requirements
 
 - Payload `^3.79.1`, with `react` `^19.0.0` and (for the admin panel) `@payloadcms/ui` `^3.79.1`. The plugin does not depend on Next.js itself.
-- Node.js `^18.20.2` or `>=20.9.0`.
+- Node.js `^22.23.5`, `^24.22.3` or `>=26.13.1`: Node.js 22 from 22.23.5, Node.js 24 from 24.22.3, or 26.13.1 and newer.
 - Any Payload database adapter: MongoDB, Postgres (no extension needed) or SQLite. On a database without transactions a workflow can run for an operation that fails afterwards; see [Transactions](#transactions).
 - No environment variables are required.
 
