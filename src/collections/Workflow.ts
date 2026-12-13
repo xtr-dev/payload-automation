@@ -5,7 +5,16 @@ import { ValidationError } from 'payload'
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
 import { adminUserAccess, readOnlyWorkflowLock, resolveCollectionAccess } from './access.js'
+import {
+  copyName,
+  copyStepsAndTriggersOfDuplicate,
+  copyToken,
+  noteWorkflowDuplicate,
+  WEBHOOK_SECRET_OPTIONAL_CONTEXT_KEY,
+  withContextFlag,
+} from './duplicate-workflow.js'
 import { createWorkflowRunAsFields } from './run-as-fields.js'
+import { fieldErrorLabel } from '../utils/field-label.js'
 import { findStepSlugErrors, sameStepSlugs } from '../utils/step-slugs.js'
 
 /**
@@ -54,6 +63,11 @@ export const createWorkflowCollection = (
         admin: {
           description: 'Human-readable name for the workflow',
         },
+        hooks: {
+          // A duplicate is listed next to its original, so it gets a name
+          // that tells the two apart.
+          beforeDuplicate: [({ value }) => copyName(value) ?? value],
+        },
         required: true,
       },
       {
@@ -71,7 +85,7 @@ export const createWorkflowCollection = (
           beforeDuplicate: [
             ({ value }) =>
               typeof value === 'string' && value.trim() !== ''
-                ? `${value}-copy-${Math.random().toString(36).slice(2, 8)}`
+                ? `${value}-copy-${copyToken()}`
                 : undefined,
           ],
         },
@@ -132,6 +146,16 @@ export const createWorkflowCollection = (
           position: 'sidebar',
         },
         defaultValue: true,
+        hooks: {
+          // A duplicate starts switched off. It has copies of the original's
+          // triggers, which listen to the same events, and trigger documents
+          // have no switch of their own: this one is what keeps an event
+          // from running the original and the copy until somebody decides
+          // that the copy should run. It also holds for a copy made by code,
+          // which is published at once, where a copy made in the admin panel
+          // is a draft.
+          beforeDuplicate: [() => false],
+        },
       },
       ...createWorkflowRunAsFields(options, userCollections),
       // Triggers - relationship to automation-triggers collection
@@ -293,23 +317,40 @@ export const createWorkflowCollection = (
         // is not checked. Workflows saved before this check existed may hold
         // duplicate slugs; they stay editable (switching `enabled`, changing
         // a description) and only have to be fixed once their slugs change.
-        ({ data, operation, originalDoc, req }) => {
+        ({ collection, data, operation, originalDoc, req }) => {
           if (operation === 'update' && sameStepSlugs(originalDoc?.steps, data?.steps)) {
             return data
           }
           const errors = findStepSlugErrors(data?.steps)
           if (errors.length > 0) {
-            throw new ValidationError({ collection: 'workflows', errors, req })
+            throw new ValidationError({
+              collection: 'workflows',
+              // With the label Payload's own errors carry ("Steps 2 > Slug"),
+              // so the message does not name the raw path.
+              errors: errors.map((error) => ({ ...error, label: fieldErrorLabel(collection, error.path) })),
+              req,
+            })
           }
           return data
         },
+        // Last, after the checks above: see the hook for why.
+        copyStepsAndTriggersOfDuplicate,
       ],
+      beforeOperation: [noteWorkflowDuplicate],
       afterChange: [
         // Update usage counts for triggers and steps. Every call passes
         // `req` so it joins the transaction that is saving the workflow: a
         // count on another connection would not see this workflow yet, and
         // on SQLite a second connection waits forever for the lock the open
         // transaction holds.
+        //
+        // The trigger writes are marked as ones that need no webhook secret.
+        // A webhook trigger can be without one (the copy made by a
+        // duplicate, a document older than the secret), and the collection
+        // refuses to save such a trigger. A refused write here would do more
+        // harm than a stale count: Payload rolls back the transaction of the
+        // request when an operation in it fails, and with it the workflow
+        // that is being saved.
         async ({ doc, req }) => {
           const payload = req.payload
 
@@ -327,12 +368,14 @@ export const createWorkflowCollection = (
                       triggers: { contains: id },
                     },
                   })
-                  await payload.update({
-                    collection: 'automation-triggers',
-                    id,
-                    data: { usageCount: count.totalDocs },
-                    req,
-                  })
+                  await withContextFlag(req, WEBHOOK_SECRET_OPTIONAL_CONTEXT_KEY, () =>
+                    payload.update({
+                      collection: 'automation-triggers',
+                      id,
+                      data: { usageCount: count.totalDocs },
+                      req,
+                    })
+                  )
                 } catch {
                   // Ignore errors - trigger might have been deleted
                 }

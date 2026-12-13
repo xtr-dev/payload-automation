@@ -94,7 +94,8 @@ describe('duplicating a workflow', () => {
     expect(copy.id).not.toBe(seededId)
     expect(copy.runAs).toBe('author')
     expect(authorOf(copy)).toBe(`users:${editor.id}`)
-    expect(copy.name).toBe(seeded.name)
+    // Told apart from the original in the list.
+    expect(copy.name).toBe(`${seeded.name} (copy)`)
     // A slug of its own, so the same workflow can be duplicated again.
     expect(copy.slug).toMatch(/^opening-hours-changed-copy-[a-z0-9]+$/)
     expect((copy.steps as Array<{ slug: string }>).map((step) => step.slug)).toEqual(['log'])

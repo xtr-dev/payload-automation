@@ -4,3 +4,4 @@
 export { StatusCell } from '../components/StatusCell.js'
 export { ErrorDisplay } from '../components/ErrorDisplay.js'
 export { ReadOnlyBanner } from '../components/ReadOnlyBanner.js'
+export { WebhookSecretField } from '../components/WebhookSecretField.js'

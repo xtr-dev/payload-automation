@@ -299,6 +299,14 @@ const reqAs = (payload: Payload, user?: AnyUser) => createLocalReq(user ? { user
 const errorsOf = (error: unknown): string =>
   JSON.stringify((error as { data?: unknown }).data ?? (error as Error).message)
 
+// A refused save names the `runAs` field: by its path for the admin form,
+// and by its label in the message a toast or an API client shows.
+const REFUSED_ON_RUN_AS = {
+  data: { errors: [expect.objectContaining({ path: 'runAs' })] },
+  message: 'The following field is invalid: Run As',
+  name: 'ValidationError',
+}
+
 describe('a workflow\'s "Run as" setting', () => {
   let payload: Payload
   let shop: Shop
@@ -723,7 +731,7 @@ describe('a workflow\'s "Run as" setting', () => {
     })
 
     it('refuses system on create and on update without the permission, also when another field is what changes', async () => {
-      await expect(save(shop.admin, { runAs: 'system' })).rejects.toThrow(/runAs/)
+      await expect(save(shop.admin, { runAs: 'system' })).rejects.toMatchObject(REFUSED_ON_RUN_AS)
       await save(shop.admin, { runAs: 'system' }).catch((error) => {
         expect(errorsOf(error)).toContain('not allowed to save a workflow that runs as system')
       })
@@ -735,7 +743,7 @@ describe('a workflow\'s "Run as" setting', () => {
         data: { runAs: 'system' },
         overrideAccess: false,
         user: shop.admin,
-      })).rejects.toThrow(/runAs/)
+      })).rejects.toMatchObject(REFUSED_ON_RUN_AS)
 
       // A workflow that already runs as system: seeded, or stored before the setting existed.
       const system = await createWorkflow(payload, { runAs: 'system', steps: [] })
@@ -746,7 +754,7 @@ describe('a workflow\'s "Run as" setting', () => {
         overrideAccess: false,
         user: shop.admin,
       })
-      await expect(rename).rejects.toThrow(/runAs/)
+      await expect(rename).rejects.toMatchObject(REFUSED_ON_RUN_AS)
       await rename.catch((error) => {
         expect(errorsOf(error)).toContain('This workflow runs as system')
       })
@@ -836,7 +844,7 @@ describe('a workflow\'s "Run as" setting', () => {
       await expect(payload.create({
         collection: 'workflows',
         data: { _status: 'published', name: 'no author', slug: `no-author-${uniqueId()}`, runAs: 'author' } as never,
-      })).rejects.toThrow(/runAs/)
+      })).rejects.toMatchObject(REFUSED_ON_RUN_AS)
     })
 
     it('refuses trigger user together with a scheduled or webhook trigger', async () => {
@@ -844,7 +852,7 @@ describe('a workflow\'s "Run as" setting', () => {
       const webhook: TriggerDef = { type: 'webhook', webhookPath: `hook-${uniqueId()}`, webhookSecret: 'a-secret' }
       for (const trigger of [scheduled, webhook]) {
         const attempt = createWorkflow(payload, { runAs: 'trigger-user', steps: [], triggers: [trigger] })
-        await expect(attempt).rejects.toThrow(/runAs/)
+        await expect(attempt).rejects.toMatchObject(REFUSED_ON_RUN_AS)
         await attempt.catch((error) => {
           expect(errorsOf(error)).toContain('cannot run as the trigger user with a scheduled or webhook trigger')
         })
@@ -857,7 +865,7 @@ describe('a workflow\'s "Run as" setting', () => {
         id: authored.id,
         data: { runAs: 'trigger-user' },
         user: shop.admin,
-      })).rejects.toThrow(/runAs/)
+      })).rejects.toMatchObject(REFUSED_ON_RUN_AS)
 
       // Turning the trigger of a trigger-user workflow into a scheduled one.
       const byTrigger = await createWorkflow(payload, { runAs: 'trigger-user', steps: [] })
@@ -866,7 +874,10 @@ describe('a workflow\'s "Run as" setting', () => {
         collection: 'automation-triggers',
         id: triggerId,
         data: { type: 'scheduled', schedule: '0 * * * *' },
-      })).rejects.toThrow(/type/)
+      })).rejects.toMatchObject({
+        data: { errors: [expect.objectContaining({ path: 'type' })] },
+        message: 'The following field is invalid: Type',
+      })
     })
   })
 

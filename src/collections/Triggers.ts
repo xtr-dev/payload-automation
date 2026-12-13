@@ -6,10 +6,12 @@ import { select as selectValidator } from 'payload/shared'
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
 import { adminUserAccess, resolveCollectionAccess } from './access.js'
+import { WEBHOOK_SECRET_OPTIONAL_CONTEXT_KEY } from './duplicate-workflow.js'
 import { withInUseDeleteGuard } from './in-use-delete-guard.js'
 import { createSharedDefinitionGuard } from './run-as-fields.js'
 import { USERLESS_TRIGGER_TYPES } from '../core/run-as.js'
 import { allGlobalHooks, collectionHookOptions } from '../triggers/hook-options.js'
+import { fieldErrorLabel } from '../utils/field-label.js'
 import { refuseIfReferencedByReadOnlyWorkflow } from '../utils/readonly-access.js'
 import { findScheduleProblem } from '../utils/schedule.js'
 import { hashWebhookSecret, normalizeWebhookPath } from '../utils/webhook.js'
@@ -258,6 +260,15 @@ export const createTriggersCollection = <T extends string>(
           // the panel renders it disabled, and a secret can only be set
           // through the API.
           readOnly: false,
+          components: {
+            // A password input: the secret is not readable on screen while
+            // it is typed, and the browser neither autofills it nor offers
+            // earlier entries. Payload has no admin option that turns a text
+            // field's input into a password input, hence the component. The
+            // field itself stays a text field, so nothing changes in the
+            // API or the database.
+            Field: '@xtr-dev/payload-automation/client#WebhookSecretField',
+          },
         },
         hooks: {
           // Guards against a value lingering on the document returned by a
@@ -327,9 +338,17 @@ export const createTriggersCollection = <T extends string>(
         // field, where any other error becomes a 500 "Something went wrong".
         // The checks are in a collection hook and not in the fields'
         // `validate`, because several of them also store a normalized value.
-        ({ data, operation, originalDoc, req }) => {
+        //
+        // Each error carries the field's label, as Payload's own validation
+        // errors do, so the message names "Webhook Secret" and not
+        // `webhookSecret`.
+        ({ collection, data, operation, originalDoc, req }) => {
           const refuse = (path: string, message: string): never => {
-            throw new ValidationError({ collection: 'automation-triggers', errors: [{ message, path }], req })
+            throw new ValidationError({
+              collection: 'automation-triggers',
+              errors: [{ label: fieldErrorLabel(collection, path), message, path }],
+              req,
+            })
           }
           if (operation === 'create' || operation === 'update') {
             if (data?.type === 'collection-hook' && !data?.collectionSlug) {
@@ -390,10 +409,17 @@ export const createTriggersCollection = <T extends string>(
             if (data) {
               delete data.webhookSecret
             }
-            // Without a secret the endpoint would start workflows for anyone
-            // who can reach it, so a webhook trigger cannot be saved open.
+            // A webhook trigger is not saved without a secret: the endpoint
+            // refuses a trigger that has none, so it would look configured
+            // and never fire. Two writes are let through, both marked on the
+            // request's context by the plugin itself: the copy of a webhook
+            // trigger made when a workflow is duplicated (a secret is never
+            // copied, and the copy must not fire before somebody gives it
+            // one), and the usage-count writes of the workflows collection,
+            // which change nothing about the trigger.
             const type = data?.type ?? originalDoc?.type
-            if (type === 'webhook' && !(data?.webhookSecretHash ?? originalDoc?.webhookSecretHash)) {
+            const secretOptional = req?.context?.[WEBHOOK_SECRET_OPTIONAL_CONTEXT_KEY] === true
+            if (type === 'webhook' && !secretOptional && !(data?.webhookSecretHash ?? originalDoc?.webhookSecretHash)) {
               refuse('webhookSecret', 'Webhook secret is required for webhook triggers')
             }
           }
@@ -403,7 +429,7 @@ export const createTriggersCollection = <T extends string>(
         // that fires without a user. The workflow refuses such a trigger
         // when it is saved; this refuses the other way in, turning a
         // trigger the workflow already has into one.
-        async ({ data, operation, originalDoc, req }) => {
+        async ({ collection, data, operation, originalDoc, req }) => {
           const type = data?.type ?? originalDoc?.type
           if (operation !== 'update' || originalDoc?.id === undefined || !USERLESS_TRIGGER_TYPES.includes(type)) {
             return data
@@ -425,6 +451,7 @@ export const createTriggersCollection = <T extends string>(
             throw new ValidationError({
               collection: 'automation-triggers',
               errors: [{
+                label: fieldErrorLabel(collection, 'type'),
                 message: `The workflow "${String(docs[0].name)}" uses this trigger and runs as the trigger user. A scheduled or webhook trigger fires without a user, so change that workflow's "Run as" setting first.`,
                 path: 'type',
               }],

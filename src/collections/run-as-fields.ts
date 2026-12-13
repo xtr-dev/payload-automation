@@ -4,6 +4,7 @@ import { APIError, ValidationError } from 'payload'
 
 import type { WorkflowsPluginConfig } from '../plugin/config-types.js'
 
+import { fieldErrorLabel } from '../utils/field-label.js'
 import {
   normalizeRunAsMode,
   type RunAsMode,
@@ -39,8 +40,15 @@ export const findUserCollections = (config: Config): string[] => {
   return slugs.size > 0 ? [...slugs] : ['users']
 }
 
+// The label is the `runAs` field's own ("Run As"), as on the validation
+// errors Payload raises itself; without it the message names the raw path.
 const refuse = (req: PayloadRequest, message: string): never => {
-  throw new ValidationError({ collection: 'workflows', errors: [{ message, path: 'runAs' }], req })
+  const collection = req.payload.collections.workflows?.config
+  throw new ValidationError({
+    collection: 'workflows',
+    errors: [{ label: fieldErrorLabel(collection, 'runAs'), message, path: 'runAs' }],
+    req,
+  })
 }
 
 const relationIds = (value: unknown): Array<number | string> =>
