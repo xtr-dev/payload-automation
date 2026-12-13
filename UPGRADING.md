@@ -12,6 +12,20 @@ The next release is 0.13.0. A caret range does not reach it: for a 0.x version n
 
 After installing, run `payload generate:importmap` (see [The Webhook Secret input](#the-webhook-secret-input-works-in-the-admin-panel-and-masks-what-you-type)).
 
+### Node.js 18 and 20 are no longer supported
+
+**Breaking for a project on Node.js 18 or 20, or on an older release of 22 or 24.** `engines.node` was `^18.20.2 || >=20.9.0` and is now `^22.23.5 || ^24.22.3 || >=26.13.1`: Node.js 22 from 22.23.5, Node.js 24 from 24.22.3, or 26.13.1 and newer. `node --version` shows what your project runs on.
+
+It is the range Payload 3.94.0 to 3.96.0 declare. The plugin's tests run on Payload 3.96.0 and on Node.js 22, and no CI job ever ran the plugin on Node.js 18 or 20, so the old range promised versions that nothing checked.
+
+What you see on a Node.js outside the range: npm prints `npm warn EBADENGINE Unsupported engine` for the package and installs it anyway, and pnpm installs it without a message. With `engine-strict` set, both refuse to install: npm with `EBADENGINE`, pnpm with `ERR_PNPM_UNSUPPORTED_ENGINE`. No code was changed for this, so nothing new fails at run time.
+
+What to do: move the project to a Node.js release in the range. If you cannot yet, stay on 0.12.0, the last version that declares the old range.
+
+For an older Payload this is stricter than Payload's own requirement. The plugin still accepts `payload` `^3.79.1`. Payload 3.79.1 to 3.90 declare `^18.20.2 || >=20.9.0`, 3.91 declares `>=20.18.1`, and 3.92 and 3.93 declare `^22.23.4 || >=24.22.1`. A project on Payload 3.79.1 to 3.93 and on Node.js 20 satisfies Payload but not this package: it gets the engines warning from the plugin alone, and with `engine-strict` the install fails. The peer range was left as it is on purpose, so such a project gets no unmet-peer warning for Payload. The plugin's tests run on Payload 3.96.0 only; 3.79.1 to 3.95 are accepted and not tested.
+
+No schema change.
+
 ### Duplicating a workflow
 
 **Breaking for code that duplicates a workflow with `payload.duplicate`:** the copy no longer references the original's step and trigger documents, it is disabled, and it does not run as `system`.
