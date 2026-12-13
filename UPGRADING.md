@@ -6,6 +6,16 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
+## Unreleased
+
+### The `./rsc`, `./views` and `./fields` entry points are gone
+
+**Breaking for a host that imports from one of them.** `@xtr-dev/payload-automation/rsc` and `@xtr-dev/payload-automation/views` exported nothing, and `@xtr-dev/payload-automation/fields` exported only `WorkflowFields`, an empty object. All three are removed from the package, so an import from one of them no longer resolves: Node reports `Package subpath './rsc' is not defined by "exports"`, and TypeScript and bundlers report a module that cannot be found.
+
+What to do: delete the import, and any use of `WorkflowFields`. Nothing replaces them, because none of them did anything. The entry points `@xtr-dev/payload-automation`, `/server` and `/client` are unchanged.
+
+No schema change.
+
 ## 0.11.0
 
 ### A document step whose `id` comes out empty fails
