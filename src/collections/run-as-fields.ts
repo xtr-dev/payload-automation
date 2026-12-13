@@ -228,6 +228,16 @@ export const createWorkflowRunAsFields = (options: WorkflowsPluginConfig, userCo
       position: 'sidebar',
     },
     hooks: {
+      // A duplicate does not inherit `system` or `author` from the workflow
+      // it is made from. Payload's duplicate operation is a create that
+      // starts from the stored document, so without this hook a copy of a
+      // seeded workflow would ask for `system`, which is refused for
+      // everybody without the `runAs.allowSystem` permission. Clearing the
+      // value hands the copy to the rules for a new workflow in the hook
+      // below: it runs as the user who made it, and a user who may choose
+      // `system` can set it on the copy. `trigger-user` is kept, because
+      // every user may choose it.
+      beforeDuplicate: [({ value }) => (value === 'trigger-user' ? value : null)],
       beforeValidate: [createRunAsHook(options)],
     },
     // No `defaultValue`: Payload would also apply it to a stored workflow
@@ -245,6 +255,10 @@ export const createWorkflowRunAsFields = (options: WorkflowsPluginConfig, userCo
       readOnly: true,
     },
     hooks: {
+      // The author of the original is not the author of a duplicate. The
+      // hook below sets the user who makes the copy; for a copy made by code
+      // without a user it would otherwise fall back to the original's author.
+      beforeDuplicate: [() => null],
       beforeValidate: [authorHook],
     },
     relationTo: userCollections,

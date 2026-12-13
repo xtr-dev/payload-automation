@@ -63,6 +63,18 @@ export const createWorkflowCollection = (
           description: 'URL-safe unique identifier for this workflow',
           position: 'sidebar',
         },
+        hooks: {
+          // The slug of a duplicate: the original's with `-copy-` and a few
+          // random characters. Payload's default for a unique text field
+          // appends " - Copy", which is not URL-safe and makes a second
+          // duplicate of the same workflow fail on the unique index.
+          beforeDuplicate: [
+            ({ value }) =>
+              typeof value === 'string' && value.trim() !== ''
+                ? `${value}-copy-${Math.random().toString(36).slice(2, 8)}`
+                : undefined,
+          ],
+        },
         index: true,
         unique: true,
       },
@@ -86,6 +98,14 @@ export const createWorkflowCollection = (
           readOnly: true,
         },
         defaultValue: false,
+        hooks: {
+          // A duplicate of a read-only workflow is an ordinary workflow that
+          // its maker can edit and delete. Without this hook the copy would
+          // take the flag over from the original: field access removes the
+          // value a request sends, and Payload then falls back to the value
+          // of the document being duplicated.
+          beforeDuplicate: [() => false],
+        },
       },
       {
         name: 'readOnlyBanner',

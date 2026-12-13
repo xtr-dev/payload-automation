@@ -35,6 +35,9 @@ The `http-request-step` and `send-email` steps involve no access control and beh
 | Local API without `overrideAccess: false`, without a `user` | `system` |
 | Local API with a `user` (or a `req` that carries one) | `author` |
 | A stored workflow without a `runAs` value | `system` |
+| Duplicate (admin panel, REST, GraphQL or `payload.duplicate`) | `trigger-user` when the original runs as the trigger user. Otherwise the mode of a new workflow saved the same way, so `author` for a user. |
+
+A duplicate never takes `system` or the author over from the original. Someone who duplicates a seeded workflow gets a copy that runs with their own access, and its author is the user who made the copy. A user with the [`allowSystem` permission](#who-may-choose-system) can set the copy to `system` afterwards. A duplicate request that itself sends `runAs: 'system'` is checked like any other save.
 
 ## The author
 
