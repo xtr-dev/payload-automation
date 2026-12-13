@@ -365,13 +365,19 @@ describe('scheduled triggers on SQLite', () => {
         collection: 'automation-triggers',
         data: { name: 'bad cron', type: 'scheduled', schedule: 'every day' },
       }),
-    ).rejects.toThrow(/Invalid cron expression/)
+    ).rejects.toMatchObject({
+      data: { errors: [{ message: expect.stringMatching(/Invalid cron expression/), path: 'schedule' }] },
+      status: 400,
+    })
     await expect(
       payload.create({
         collection: 'automation-triggers',
         data: { name: 'bad tz', type: 'scheduled', schedule: '0 * * * *', timezone: 'Nowhere/City' },
       }),
-    ).rejects.toThrow(/Invalid timezone/)
+    ).rejects.toMatchObject({
+      data: { errors: [{ message: expect.stringMatching(/Invalid timezone/), path: 'timezone' }] },
+      status: 400,
+    })
   })
 
   it('is scheduled with Payload and fires through the job runner', async () => {
