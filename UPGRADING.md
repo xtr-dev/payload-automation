@@ -22,7 +22,7 @@ What you see on a Node.js outside the range: npm prints `npm warn EBADENGINE Uns
 
 What to do: move the project to a Node.js release in the range. If you cannot yet, stay on 0.12.0, the last version that declares the old range.
 
-For an older Payload this is stricter than Payload's own requirement. The plugin still accepts `payload` `^3.79.1`. Payload 3.79.1 to 3.90 declare `^18.20.2 || >=20.9.0`, 3.91 declares `>=20.18.1`, and 3.92 and 3.93 declare `^22.23.4 || >=24.22.1`. A project on such a Payload and on, say, Node.js 20 satisfies Payload but not this package, and gets the engines message from the plugin alone.
+For an older Payload this is stricter than Payload's own requirement. The plugin still accepts `payload` `^3.79.1`. Payload 3.79.1 to 3.90 declare `^18.20.2 || >=20.9.0`, 3.91 declares `>=20.18.1`, and 3.92 and 3.93 declare `^22.23.4 || >=24.22.1`. A project on Payload 3.79.1 to 3.93 and on Node.js 20 satisfies Payload but not this package: it gets the engines warning from the plugin alone, and with `engine-strict` the install fails. The peer range was left as it is on purpose, so such a project gets no unmet-peer warning for Payload. The plugin's tests run on Payload 3.96.0 only; 3.79.1 to 3.95 are accepted and not tested.
 
 No schema change.
 
