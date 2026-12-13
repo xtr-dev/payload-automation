@@ -23,7 +23,7 @@ importers:
         specifier: ^9.1.0
         version: 9.1.0
       jsonata:
-        specifier: ^2.1.0
+        specifier: ^2.2.1
         version: 2.3.3
     devDependencies:
       '@payloadcms/db-mongodb':
