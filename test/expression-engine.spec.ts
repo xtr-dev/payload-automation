@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { evaluate, resolveStepInput, StepInputExpressionError, stepInputExpression } from '../src/core/expression-engine.js'
 
@@ -79,5 +79,24 @@ describe('step input expressions', () => {
     await expect(
       resolveStepInput({ slow: '{{$map([1..50000], function($value) { $value * $value })}}' }, context, { timeout: 1 }),
     ).rejects.toThrow(/input "slow" could not be evaluated: Expression evaluation timed out after 1ms/)
+  })
+})
+
+describe('$uuid()', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('returns a version 4 UUID that does not come from Math.random()', async () => {
+    // With Math.random() pinned, a generator built on it returns the same
+    // value every time. Two different values show the UUID has another source.
+    const mathRandom = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+
+    const first = await evaluate('$uuid()', { trigger: {}, steps: {} })
+    const second = await evaluate('$uuid()', { trigger: {}, steps: {} })
+
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(second).not.toBe(first)
+    expect(mathRandom).not.toHaveBeenCalled()
   })
 })

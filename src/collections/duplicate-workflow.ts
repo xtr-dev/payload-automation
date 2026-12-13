@@ -5,6 +5,7 @@ import type {
   PayloadRequest,
 } from 'payload'
 
+import { randomInt } from 'node:crypto'
 import { APIError } from 'payload'
 
 /**
@@ -41,12 +42,17 @@ interface DuplicateNote {
 export const copyName = (name: unknown): string | undefined =>
   typeof name === 'string' && name.trim() !== '' ? `${name}${COPY_SUFFIX}` : undefined
 
+const COPY_TOKEN_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
+
 /**
- * Six random characters for a value that has to differ from the original's
- * (a workflow's slug, a webhook path), so the same document can be
- * duplicated more than once.
+ * Six random characters (a-z, 0-9) for a value that has to differ from the
+ * original's (a workflow's slug, a webhook path), so the same document can be
+ * duplicated more than once. They come from the system's random source: the
+ * path of a copied webhook trigger is part of the URL a caller has to know,
+ * and it should not be derivable from the paths of other copies.
  */
-export const copyToken = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, '0')
+export const copyToken = (): string =>
+  Array.from({ length: 6 }, () => COPY_TOKEN_ALPHABET[randomInt(COPY_TOKEN_ALPHABET.length)]).join('')
 
 /**
  * Runs `write` with a flag on the request's context, and puts the context
