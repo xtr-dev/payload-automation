@@ -76,6 +76,18 @@ Nothing else about the secret changes: the field is still a text field in the AP
 
 No schema change.
 
+### `jsonata` 2.2.1 or newer is installed
+
+The plugin evaluates the expressions in conditions and step inputs with [`jsonata`](https://www.npmjs.com/package/jsonata), on your server. Its dependency range was `^2.1.0` in every version from 0.0.45 to 0.12.0 and is now `^2.2.1`.
+
+`jsonata` 2.1.0 to 2.2.0 have five published advisories. Three of them let a crafted expression run arbitrary code ([GHSA-8gq3-vp5j-2grp](https://github.com/advisories/GHSA-8gq3-vp5j-2grp), [GHSA-2943-5xfg-gq5f](https://github.com/advisories/GHSA-2943-5xfg-gq5f), [GHSA-66mm-25pp-rfff](https://github.com/advisories/GHSA-66mm-25pp-rfff)), one lets an input to `$toMillis` exhaust the server ([GHSA-86vw-mfpg-wwv9](https://github.com/advisories/GHSA-86vw-mfpg-wwv9)), and one is a prototype pollution ([GHSA-663r-x48j-fg8p](https://github.com/advisories/GHSA-663r-x48j-fg8p)). In this plugin an expression is written by whoever may create or edit a workflow, a step or a trigger, so with a vulnerable `jsonata` those users could run code on the server.
+
+Whether your project has a vulnerable version depends on when its lockfile resolved `jsonata`: 2.2.1 came out on 19 May 2026, and a lockfile written before that day keeps 2.1.0, 2.1.1 or 2.2.0 until something updates it. `pnpm why jsonata` or `npm ls jsonata` shows the installed version.
+
+What to do: nothing after installing this release, which cannot resolve to a version below 2.2.1. If you stay on an older version of the plugin for now, run `pnpm update jsonata` or `npm update jsonata`; the old range accepts the fixed versions.
+
+No schema change.
+
 ## 0.12.0
 
 ### The `./rsc`, `./views` and `./fields` entry points are gone

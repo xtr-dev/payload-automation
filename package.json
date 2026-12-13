@@ -114,6 +114,6 @@
   "dependencies": {
     "@xtr-dev/payload-tx": "^0.2.0",
     "croner": "^9.1.0",
-    "jsonata": "^2.1.0"
+    "jsonata": "^2.2.1"
   }
 }
