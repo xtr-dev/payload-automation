@@ -34,7 +34,7 @@ export const ReadOnlyBanner: React.FC = () => {
       <div>
         <strong style={{ color: '#92400e' }}>Read-Only Workflow</strong>
         <p style={{ margin: '4px 0 0 0', color: '#78350f', fontSize: '14px' }}>
-          This is a template workflow that cannot be edited or deleted. You can view it for reference or duplicate it to create your own version.
+          This workflow cannot be edited or deleted. To change what it does, duplicate it and edit the copy. The copy is a draft that runs with your access (Run as: Author), unless this workflow runs as the trigger user. It keeps this workflow&apos;s triggers, so once you publish the copy both workflows run.
         </p>
       </div>
     </div>

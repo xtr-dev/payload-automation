@@ -8,6 +8,23 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 ## Unreleased
 
+### Duplicating a workflow
+
+**Breaking for code that duplicates a workflow with `payload.duplicate` and expects the copy to run as `system`.**
+
+**Duplicate** on a seeded workflow failed with `400 The following field is invalid: runAs` for every user without the `runAs.allowSystem` permission, because the copy asked for `system`. For a user with that permission it made a copy that ran as `system`. A second duplicate of a workflow with a slug failed on the unique `slug`, because both copies got the same one.
+
+What a duplicate gets now, in the admin panel, through REST and GraphQL and with `payload.duplicate`:
+
+- `runAs`: `trigger-user` when the original has it, otherwise the mode of a new workflow, which is `author` for a user. `system` is never copied. A user who may choose `system` can set it on the copy.
+- `runAsAuthor`: the user who made the copy.
+- `readOnly`: `false`.
+- `slug`: the original's slug followed by `-copy-` and six random characters, instead of Payload's ` - Copy`.
+
+What to do: nothing. If code of yours duplicates workflows with `payload.duplicate` and relied on the copy running as `system`, pass `data: { runAs: 'system' }` in that call.
+
+No schema change.
+
 ### A trigger or step that fails validation is refused with status 400
 
 Saving a trigger document that breaks one of these rules used to answer `500 Something went wrong.`, and the admin form stayed as it was without a message. The same save now answers `400` with a validation error on the field, which the admin form shows under that field:

@@ -12,6 +12,7 @@
 - If creating or updating a workflow fails partway, the triggers and steps created for that attempt are deleted again and an existing workflow stays as it was.
 - Seeded workflows, and the triggers and steps they reference, can't be updated or deleted through the admin UI, REST, GraphQL or access-controlled Local API calls. The `readOnly` flag itself can only be set by the plugin's seeder.
 - The admin panel shows a banner on read-only workflows.
+- A read-only workflow can be duplicated. The copy is not read-only, has a slug of its own (the original's followed by `-copy-` and six random characters) and does not run as `system`: see [Which mode a workflow gets](./run-as.md#which-mode-a-workflow-gets). It references the same trigger and step documents as the original. Those stay locked, so to change a step of the copy you replace it with a step document of your own. A copy made in the admin panel is a draft and does not run until you publish it; from then on the original and the copy both run when their trigger fires.
 - Step slugs must be unique within a workflow. A step without a `slug` gets its slugified name (`Send Email!` becomes `send-email`), so two steps with similar names can collide. A definition in which two steps resolve to the same slug, or a step resolves to an empty one, is rejected: nothing is created or changed for that workflow.
 - A seed that fails (for example an unknown step type) is logged as `Failed to seed workflow`, with the rejected fields when it failed validation, and the others still run.
 
