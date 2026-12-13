@@ -111,7 +111,7 @@ export const createStepsCollection = (
             name: 'config',
             type: 'json',
             admin: {
-              description: 'Step configuration in JSON format. String values can use JSONata expressions for dynamic data (e.g., "trigger.doc.id")',
+              description: 'Step configuration in JSON format. A string value is evaluated as a JSONata expression when the whole string is wrapped in {{ }}, for example "{{trigger.doc.id}}". Any other string is passed through as written.',
             },
             defaultValue: {},
           },
@@ -200,18 +200,12 @@ export const createStepsCollection = (
         defaultValue: 0,
       },
     ],
+    // No beforeChange check that `type` is set: the field is `required`, so
+    // Payload refuses a step without one with a validation error (status 400)
+    // that names the field. A check here would run first, and an error thrown
+    // from a hook is answered with a 500 that says nothing.
     hooks: withInUseDeleteGuard(
-      {
-        beforeChange: [
-          // Validate that type is selected
-          ({ data, operation }) => {
-            if ((operation === 'create' || operation === 'update') && !data?.type) {
-              throw new Error('Step type is required')
-            }
-            return data
-          }
-        ],
-      },
+      {},
       {
         kind: 'step',
         usedBy: (id) => ({ 'steps.step': { equals: id } }),

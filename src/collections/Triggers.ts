@@ -11,7 +11,7 @@ import { createSharedDefinitionGuard } from './run-as-fields.js'
 import { USERLESS_TRIGGER_TYPES } from '../core/run-as.js'
 import { allGlobalHooks, collectionHookOptions } from '../triggers/hook-options.js'
 import { refuseIfReferencedByReadOnlyWorkflow } from '../utils/readonly-access.js'
-import { assertValidSchedule } from '../utils/schedule.js'
+import { findScheduleProblem } from '../utils/schedule.js'
 import { hashWebhookSecret, normalizeWebhookPath } from '../utils/webhook.js'
 
 const collectReferencedTriggerIds = (workflow: Record<string, unknown>): (number | string)[] => {
@@ -252,6 +252,12 @@ export const createTriggersCollection = <T extends string>(
           condition: (_, siblingData) => siblingData?.type === 'webhook',
           description:
             'Shared secret the caller must send in the X-Webhook-Secret header (or as an Authorization bearer token). Only a hash is stored: the secret is never shown again after saving. Leave empty to keep the current secret; enter a new one to rotate it.',
+          // Payload makes a virtual field read-only in the admin panel unless
+          // the config says otherwise, on the assumption that a virtual field
+          // is computed. This one is an input: without the explicit `false`
+          // the panel renders it disabled, and a secret can only be set
+          // through the API.
+          readOnly: false,
         },
         hooks: {
           // Guards against a value lingering on the document returned by a
@@ -315,26 +321,37 @@ export const createTriggersCollection = <T extends string>(
     ],
     hooks: withInUseDeleteGuard({
       beforeChange: [
-        // Validate required fields based on type
-        ({ data, operation, originalDoc }) => {
+        // Validate required fields based on type. Every refusal is a
+        // ValidationError on the field it is about: Payload answers those
+        // with status 400 and the admin form shows the message under the
+        // field, where any other error becomes a 500 "Something went wrong".
+        // The checks are in a collection hook and not in the fields'
+        // `validate`, because several of them also store a normalized value.
+        ({ data, operation, originalDoc, req }) => {
+          const refuse = (path: string, message: string): never => {
+            throw new ValidationError({ collection: 'automation-triggers', errors: [{ message, path }], req })
+          }
           if (operation === 'create' || operation === 'update') {
             if (data?.type === 'collection-hook' && !data?.collectionSlug) {
-              throw new Error('Collection is required for collection hook triggers')
+              refuse('collectionSlug', 'Collection is required for collection hook triggers')
             }
             if (data?.type === 'global-hook' && !data?.globalSlug) {
-              throw new Error('Global is required for global hook triggers')
+              refuse('globalSlug', 'Global is required for global hook triggers')
             }
             if ((data?.type === 'collection-hook' || data?.type === 'global-hook') && !data?.hook) {
-              throw new Error('Hook type is required')
+              refuse('hook', 'Hook type is required')
             }
             if (data?.type === 'scheduled' && !data?.schedule) {
-              throw new Error('Schedule is required for scheduled triggers')
+              refuse('schedule', 'Schedule is required for scheduled triggers')
             }
             if (data?.type === 'scheduled' && typeof data.schedule === 'string') {
               if (typeof data.timezone === 'string') {
                 data.timezone = data.timezone.trim() || null
               }
-              assertValidSchedule(data.schedule, data.timezone)
+              const problem = findScheduleProblem(data.schedule, data.timezone)
+              if (problem) {
+                refuse(problem.field, problem.message)
+              }
               // Occurrences before the schedule was saved are not owed: start
               // counting from now, so a new or edited schedule neither fires
               // immediately for the past nor skips its first occurrence.
@@ -348,7 +365,7 @@ export const createTriggersCollection = <T extends string>(
               }
             }
             if (data?.type === 'webhook' && !data?.webhookPath) {
-              throw new Error('Webhook path is required for webhook triggers')
+              refuse('webhookPath', 'Webhook path is required for webhook triggers')
             }
             // The runtime endpoint matches paths after stripping leading/trailing
             // slashes (normalizeWebhookPath), so "/my-webhook" and "my-webhook"
@@ -358,7 +375,7 @@ export const createTriggersCollection = <T extends string>(
             if (data?.type === 'webhook' && typeof data.webhookPath === 'string') {
               const normalizedPath = normalizeWebhookPath(data.webhookPath)
               if (!normalizedPath || /[/\s]/.test(normalizedPath)) {
-                throw new Error('Webhook path must be a single path segment without whitespace')
+                refuse('webhookPath', 'Webhook path must be a single path segment without whitespace')
               }
               data.webhookPath = normalizedPath
             }
@@ -377,7 +394,7 @@ export const createTriggersCollection = <T extends string>(
             // who can reach it, so a webhook trigger cannot be saved open.
             const type = data?.type ?? originalDoc?.type
             if (type === 'webhook' && !(data?.webhookSecretHash ?? originalDoc?.webhookSecretHash)) {
-              throw new Error('Webhook secret is required for webhook triggers')
+              refuse('webhookSecret', 'Webhook secret is required for webhook triggers')
             }
           }
           return data

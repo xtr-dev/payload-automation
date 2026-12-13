@@ -12,23 +12,39 @@ const validate = createTriggersCollection({ steps: [] }).hooks?.beforeChange?.[0
   originalDoc?: Record<string, unknown>
 }) => Record<string, unknown>
 
+/**
+ * What a refused save tells the client: the field and the message of the
+ * ValidationError the hook threw. Payload answers a ValidationError with
+ * status 400 and the admin form shows the message under that field.
+ */
+const refusal = (run: () => unknown): { message: string; path: string } | undefined => {
+  try {
+    run()
+  } catch (error) {
+    expect((error as { name?: string }).name).toBe('ValidationError')
+    expect((error as { status?: number }).status).toBe(400)
+    return (error as { data: { errors: Array<{ message: string; path: string }> } }).data.errors[0]
+  }
+  return undefined
+}
+
 describe('automation-triggers webhookPath validation', () => {
   it('rejects a path containing a slash between segments', () => {
-    expect(() =>
-      validate({
+    expect(
+      refusal(() => validate({
         data: { type: 'webhook', webhookPath: 'my/webhook', webhookSecret: 'secret' },
         operation: 'create',
-      })
-    ).toThrow('Webhook path must be a single path segment without whitespace')
+      }))
+    ).toEqual({ message: 'Webhook path must be a single path segment without whitespace', path: 'webhookPath' })
   })
 
   it('rejects a path containing whitespace', () => {
-    expect(() =>
-      validate({
+    expect(
+      refusal(() => validate({
         data: { type: 'webhook', webhookPath: 'my webhook', webhookSecret: 'secret' },
         operation: 'create',
-      })
-    ).toThrow('Webhook path must be a single path segment without whitespace')
+      }))
+    ).toEqual({ message: 'Webhook path must be a single path segment without whitespace', path: 'webhookPath' })
   })
 
   it('accepts a valid single path segment', () => {
@@ -48,12 +64,12 @@ describe('automation-triggers webhookPath validation', () => {
   })
 
   it('rejects a path that is only slashes', () => {
-    expect(() =>
-      validate({
+    expect(
+      refusal(() => validate({
         data: { type: 'webhook', webhookPath: '///', webhookSecret: 'secret' },
         operation: 'create',
-      })
-    ).toThrow('Webhook path must be a single path segment without whitespace')
+      }))
+    ).toEqual({ message: 'Webhook path must be a single path segment without whitespace', path: 'webhookPath' })
   })
 })
 
@@ -89,9 +105,9 @@ describe('automation-triggers webhook secret storage', () => {
   })
 
   it('requires a secret when creating a webhook trigger', () => {
-    expect(() =>
-      validate({ data: { type: 'webhook', webhookPath: 'orders' }, operation: 'create' })
-    ).toThrow('Webhook secret is required for webhook triggers')
+    expect(
+      refusal(() => validate({ data: { type: 'webhook', webhookPath: 'orders' }, operation: 'create' }))
+    ).toEqual({ message: 'Webhook secret is required for webhook triggers', path: 'webhookSecret' })
   })
 
   it('keeps the stored hash when an update leaves the secret empty', () => {
