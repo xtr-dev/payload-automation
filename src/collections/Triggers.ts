@@ -418,7 +418,7 @@ export const createTriggersCollection = <T extends string>(
             // one), and the usage-count writes of the workflows collection,
             // which change nothing about the trigger.
             const type = data?.type ?? originalDoc?.type
-            const secretOptional = req.context?.[WEBHOOK_SECRET_OPTIONAL_CONTEXT_KEY] === true
+            const secretOptional = req?.context?.[WEBHOOK_SECRET_OPTIONAL_CONTEXT_KEY] === true
             if (type === 'webhook' && !secretOptional && !(data?.webhookSecretHash ?? originalDoc?.webhookSecretHash)) {
               refuse('webhookSecret', 'Webhook secret is required for webhook triggers')
             }
