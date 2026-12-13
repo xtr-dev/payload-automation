@@ -1,5 +1,6 @@
 import jsonata from 'jsonata'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { randomUUID } from 'node:crypto'
 import type {Payload} from "payload";
 
 import { readRelationshipId } from '../utils/relationship-id.js'
@@ -185,14 +186,10 @@ function registerCustomFunctions(expr: jsonata.Expression): void {
   // $timestamp() - Current Unix timestamp in milliseconds
   expr.registerFunction('timestamp', () => Date.now(), '<:n>')
 
-  // $uuid() - Generate a UUID v4
-  expr.registerFunction('uuid', () => {
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0
-      const v = c === 'x' ? r : (r & 0x3) | 0x8
-      return v.toString(16)
-    })
-  }, '<:s>')
+  // $uuid() - A version 4 UUID from the system's random source. Workflows use
+  // the result as idempotency keys and one-time tokens, which must not be
+  // predictable from earlier values, so Math.random() is not an option here.
+  expr.registerFunction('uuid', () => randomUUID(), '<:s>')
 
   // $default(value, defaultValue) - Return default if value is null/undefined
   expr.registerFunction('default', (value: unknown, defaultValue: unknown) => {
