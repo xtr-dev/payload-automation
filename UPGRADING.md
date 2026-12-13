@@ -8,26 +8,43 @@ A schema change needs a migration on Postgres and SQLite: run `payload migrate:c
 
 ## Unreleased
 
+The next release is 0.13.0. A caret range does not reach it: for a 0.x version npm and pnpm read `^0.11.0` as "0.11.x only" and `^0.12.0` as "0.12.x only". To get the changes below, raise the range in your `package.json` to `^0.13.0` yourself.
+
+After installing, run `payload generate:importmap` (see [The Webhook Secret input](#the-webhook-secret-input-works-in-the-admin-panel-and-masks-what-you-type)).
+
 ### Duplicating a workflow
 
-**Breaking for code that duplicates a workflow with `payload.duplicate` and expects the copy to run as `system`.**
+**Breaking for code that duplicates a workflow with `payload.duplicate`:** the copy no longer references the original's step and trigger documents, it is disabled, and it does not run as `system`.
 
-**Duplicate** on a seeded workflow failed with `400 The following field is invalid: runAs` for every user without the `runAs.allowSystem` permission, because the copy asked for `system`. For a user with that permission it made a copy that ran as `system`. A second duplicate of a workflow with a slug failed on the unique `slug`, because both copies got the same one.
+**Duplicate** on a seeded workflow failed with `400 The following field is invalid: runAs` for every user without the `runAs.allowSystem` permission, because the copy asked for `system`. For a user with that permission it made a copy that ran as `system`. A second duplicate of a workflow with a slug failed on the unique `slug`, because both copies got the same one. And a copy referenced the same step and trigger documents as its original, so one event ran both workflows, and the steps of a copy of a read-only workflow could not be edited.
 
-What a duplicate gets now, in the admin panel, through REST and GraphQL and with `payload.duplicate`:
+A duplicate is now a workflow of its own, in the admin panel, through REST and GraphQL and with `payload.duplicate`:
 
-- `runAs`: `trigger-user` when the original has it, otherwise the mode of a new workflow, which is `author` for a user. `system` is never copied. A user who may choose `system` can set it on the copy.
-- `runAsAuthor`: the user who made the copy.
-- `readOnly`: `false`.
-- `slug`: the original's slug followed by `-copy-` and six random characters, instead of Payload's ` - Copy`.
+- **Steps and triggers:** each step document and trigger document the original uses is copied, and the duplicate uses the copies. A copy has the original's name followed by ` (copy)`. Step slugs, dependencies, conditions and `inputOverrides` are on the workflow and stay as they are. A workflow step without a `stepName` gets the original step document's name as its `stepName`, so expressions that name a step by its display name still resolve.
+- **`enabled`: `false`.** The copied triggers listen to the same events as the original's, and the disabled copy keeps one event from running both. Enable the copy when it should run. A copy made in the admin panel is a draft as well, as before.
+- **Webhook triggers:** the copied trigger gets the original's path followed by `-copy-` and six random characters, and no secret. The endpoint answers `401` for it until a secret is set. Until then the trigger document cannot be saved without one.
+- **Scheduled triggers:** `lastFiredAt` of the copied trigger is the time of the copy.
+- **`name`:** the original's followed by ` (copy)`.
+- **`slug`:** the original's followed by `-copy-` and six random characters, instead of Payload's ` - Copy`.
+- **`runAs`:** `trigger-user` when the original has it, otherwise the mode of a new workflow, which is `author` for a user. `system` is never copied. A user who may choose `system` can set it on the copy.
+- **`runAsAuthor`:** the user who made the copy.
+- **`readOnly`:** `false`.
 
-What to do: nothing. If code of yours duplicates workflows with `payload.duplicate` and relied on the copy running as `system`, pass `data: { runAs: 'system' }` in that call.
+A duplicate made with access control (the admin panel, REST, GraphQL, the Local API with `overrideAccess: false`) needs a user who may read the original's steps and triggers and create steps and triggers. Otherwise it is refused with status 403. With the plugin's default access, every user who may duplicate a workflow may do both.
+
+The copies are written in the database transaction of the duplicate. On a database without transactions (SQLite unless you configured `transactionOptions`), a duplicate that fails at the last moment, for example in an `afterChange` hook of yours, can leave copied steps and triggers behind that no workflow uses.
+
+What to do:
+
+- In the admin panel: nothing. After duplicating, enable the copy and publish it, and give a copied webhook trigger a secret.
+- Code that calls `payload.duplicate` on a workflow: pass what you want different in `data`, which wins over these defaults. `data: { enabled: true }` makes a copy that runs at once, and `data: { runAs: 'system' }` one that runs as `system`. A trigger or step document you name in `data` that the original does not use is used as it is, not copied. Set the secret of a copied webhook trigger with `payload.update` on `automation-triggers` (`data: { webhookSecret }`).
+- Copies made with a version of `main` between 0.12.0 and this release still share their steps and triggers with the original. No released version made such copies.
 
 No schema change.
 
 ### A trigger or step that fails validation is refused with status 400
 
-Saving a trigger document that breaks one of these rules used to answer `500 Something went wrong.`, and the admin form stayed as it was without a message. The same save now answers `400` with a validation error on the field, which the admin form shows under that field:
+Saving a trigger document that breaks one of these rules used to answer `500 Something went wrong.`, and the admin form stayed as it was without a message. The same save now answers `400` with a Payload validation error that names the field:
 
 | Rule | Field |
 |---|---|
@@ -41,11 +58,21 @@ Saving a trigger document that breaks one of these rules used to answer `500 Som
 
 A step document without a `type` is refused the same way, by the field's own `required` rule (`400`, field `type`).
 
-What to do: nothing, unless code of yours reads the message of the error a Local API call throws for one of these saves. The error is now a Payload `ValidationError`: its `message` is `The following field is invalid: <field>`, and the sentence that used to be the message (for example `Webhook path must be a single path segment without whitespace`) is in `error.data.errors[0].message`, next to the field in `error.data.errors[0].path`.
+In the admin panel a toast says `The following field is invalid:` followed by the field's label (`Webhook Secret`, `Schedule`), and the message appears at the field. The form can only mark the field when the response still carries Payload's validation error as Payload built it, with `name: "ValidationError"` and `data.errors`. If your app returns only the `message` of an error (seen in a production build that loaded two copies of Payload), the toast is all the form shows, for these errors and for Payload's own.
 
-### The Webhook Secret input works in the admin panel
+The validation errors the plugin raises for a workflow's `runAs` and for the slugs of its steps carry the field's label too: their message now reads `The following field is invalid: Run As` and `… Steps 2 > Slug`, where it used to name `runAs` and `steps.1.slug`. The `path` of each error is unchanged.
 
-On Payload versions that make virtual fields read-only in the admin panel (seen in 3.94.2 and 3.96.0), the **Webhook Secret** input of a trigger was disabled, so a webhook trigger could only be created, and its secret only rotated, through the API. The input is enabled again. Nothing else about the secret changes: only its hash is stored, and no response returns the secret or the hash.
+What to do: nothing, unless code of yours reads the message of the error a Local API call throws for one of these saves. For a trigger, the error is now a Payload `ValidationError`: its `message` is `The following field is invalid: <label>`, and the sentence that used to be the message (for example `Webhook path must be a single path segment without whitespace`) is in `error.data.errors[0].message`, next to the field in `error.data.errors[0].path`.
+
+### The Webhook Secret input works in the admin panel and masks what you type
+
+On Payload versions that make virtual fields read-only in the admin panel (seen in 3.94.2 and 3.96.0), the **Webhook Secret** input of a trigger was disabled, so a webhook trigger could only be created, and its secret only rotated, through the API. The input is enabled again.
+
+The input is now a password input: the secret shows as dots while you type, and the browser does not offer earlier values. For that the field is rendered by a component of the plugin, `@xtr-dev/payload-automation/client#WebhookSecretField`.
+
+**What to do: run `payload generate:importmap` and commit the result.** With an import map that lacks the component, the admin panel shows no Webhook Secret input at all, in development too, and Payload logs `getFromImportMap: PayloadComponent not found in importMap` for it.
+
+Nothing else about the secret changes: the field is still a text field in the API, only its hash is stored, and no response returns the secret or the hash after a save. While a trigger form is being edited, the admin panel sends the form's values to your server to validate them and gets them back, the typed secret included. Payload's forms work that way for every field, and the plugin cannot keep one field out of it.
 
 No schema change.
 

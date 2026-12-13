@@ -82,70 +82,80 @@ describe('automation-triggers and automation-steps through REST and GraphQL', ()
     json.errors?.[0]?.data?.errors?.[0]?.message
 
   describe('a request that fails validation', () => {
-    const cases: Array<{ body: Record<string, unknown>; field: string; message: RegExp; name: string }> = [
+    const cases: Array<{ body: Record<string, unknown>; field: string; label: string; message: RegExp; name: string }> = [
       {
         name: 'a webhook trigger without a secret',
         body: { name: 'QA', type: 'webhook', webhookPath: 'qa-hook' },
         field: 'webhookSecret',
+        label: 'Webhook Secret',
         message: /secret is required/i,
       },
       {
         name: 'a webhook path with a slash',
         body: { name: 'QA', type: 'webhook', webhookPath: 'a/b', webhookSecret: 'x' },
         field: 'webhookPath',
+        label: 'Webhook Path',
         message: /single path segment/,
       },
       {
         name: 'a webhook path with a space',
         body: { name: 'QA', type: 'webhook', webhookPath: 'a b', webhookSecret: 'x' },
         field: 'webhookPath',
+        label: 'Webhook Path',
         message: /single path segment/,
       },
       {
         name: 'a webhook trigger without a path',
         body: { name: 'QA', type: 'webhook', webhookSecret: 'x' },
         field: 'webhookPath',
+        label: 'Webhook Path',
         message: /path is required/i,
       },
       {
         name: 'a schedule that is not a cron expression',
         body: { name: 'QA', type: 'scheduled', schedule: 'not a cron' },
         field: 'schedule',
+        label: 'Schedule',
         message: /Invalid cron expression "not a cron"/,
       },
       {
         name: 'a scheduled trigger without a schedule',
         body: { name: 'QA', type: 'scheduled' },
         field: 'schedule',
+        label: 'Schedule',
         message: /Schedule is required/,
       },
       {
         name: 'an unknown time zone',
         body: { name: 'QA', type: 'scheduled', schedule: '0 3 * * *', timezone: 'Mars/Olympus' },
         field: 'timezone',
+        label: 'Timezone',
         message: /Invalid timezone "Mars\/Olympus"/,
       },
       {
         name: 'a collection hook trigger without a collection',
         body: { name: 'QA', type: 'collection-hook', hook: 'afterChange' },
         field: 'collectionSlug',
+        label: 'Collection Slug',
         message: /Collection is required/,
       },
       {
         name: 'a global hook trigger without a global',
         body: { name: 'QA', type: 'global-hook', hook: 'afterChange' },
         field: 'globalSlug',
+        label: 'Global Slug',
         message: /Global is required/,
       },
       {
         name: 'a collection hook trigger without a hook',
         body: { name: 'QA', type: 'collection-hook', collectionSlug: 'posts' },
         field: 'hook',
+        label: 'Hook',
         message: /Hook type is required/,
       },
     ]
 
-    it.each(cases)('answers 400 and names the field for $name', async ({ body, field, message }) => {
+    it.each(cases)('answers 400 and names the field for $name', async ({ body, field, label, message }) => {
       const before = await payload.count({ collection: 'automation-triggers' })
 
       const response = await rest('POST', '/automation-triggers', body)
@@ -154,6 +164,9 @@ describe('automation-triggers and automation-steps through REST and GraphQL', ()
       expect(response.json.errors[0].name).toBe('ValidationError')
       expect(invalidField(response.json)).toBe(field)
       expect(messageFor(response.json)).toMatch(message)
+      // What a toast in the admin panel shows: the field by its label, as
+      // for Payload's own validation errors, not by its name in the data.
+      expect(response.json.errors[0].message).toBe(`The following field is invalid: ${label}`)
       expect((await payload.count({ collection: 'automation-triggers' })).totalDocs).toBe(before.totalDocs)
     })
 
