@@ -74,10 +74,15 @@ function createRequest({
 beforeEach(() => {
   executeMock.mockReset().mockResolvedValue(undefined)
   evaluateConditionMock.mockReset().mockResolvedValue(true)
-  WorkflowExecutorMock.mockReset().mockImplementation(() => ({
-    evaluateCondition: evaluateConditionMock,
-    execute: executeMock,
-  }))
+  // A `function`, not an arrow function: the endpoint calls the mock with
+  // `new`, and vitest runs the implementation as a constructor in that case,
+  // which an arrow function cannot be.
+  WorkflowExecutorMock.mockReset().mockImplementation(function () {
+    return {
+      evaluateCondition: evaluateConditionMock,
+      execute: executeMock,
+    }
+  })
 })
 
 describe('webhookEndpoint', () => {
