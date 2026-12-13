@@ -121,7 +121,10 @@ describe('webhook triggers', { timeout: 30000 }, () => {
         overrideAccess: false,
         user,
       }),
-    ).rejects.toThrow('Webhook secret is required for webhook triggers')
+    ).rejects.toMatchObject({
+      data: { errors: [{ message: 'Webhook secret is required for webhook triggers', path: 'webhookSecret' }] },
+      status: 400,
+    })
   })
 
   it('reaches a trigger past the first 100 webhook triggers and authenticates against the hash', async () => {

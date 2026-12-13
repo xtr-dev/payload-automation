@@ -6,6 +6,32 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
+## Unreleased
+
+### A trigger or step that fails validation is refused with status 400
+
+Saving a trigger document that breaks one of these rules used to answer `500 Something went wrong.`, and the admin form stayed as it was without a message. The same save now answers `400` with a validation error on the field, which the admin form shows under that field:
+
+| Rule | Field |
+|---|---|
+| A collection hook trigger needs a collection | `collectionSlug` |
+| A global hook trigger needs a global | `globalSlug` |
+| A hook trigger needs a hook | `hook` |
+| A scheduled trigger needs a schedule, and the schedule must be a cron expression | `schedule` |
+| The time zone of a scheduled trigger must be an IANA zone | `timezone` |
+| A webhook trigger needs a path, and the path is one segment without whitespace | `webhookPath` |
+| A webhook trigger needs a secret | `webhookSecret` |
+
+A step document without a `type` is refused the same way, by the field's own `required` rule (`400`, field `type`).
+
+What to do: nothing, unless code of yours reads the message of the error a Local API call throws for one of these saves. The error is now a Payload `ValidationError`: its `message` is `The following field is invalid: <field>`, and the sentence that used to be the message (for example `Webhook path must be a single path segment without whitespace`) is in `error.data.errors[0].message`, next to the field in `error.data.errors[0].path`.
+
+### The Webhook Secret input works in the admin panel
+
+On Payload versions that make virtual fields read-only in the admin panel (seen in 3.94.2 and 3.96.0), the **Webhook Secret** input of a trigger was disabled, so a webhook trigger could only be created, and its secret only rotated, through the API. The input is enabled again. Nothing else about the secret changes: only its hash is stored, and no response returns the secret or the hash.
+
+No schema change.
+
 ## 0.12.0
 
 ### The `./rsc`, `./views` and `./fields` entry points are gone

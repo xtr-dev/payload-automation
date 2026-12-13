@@ -9,26 +9,33 @@ export const parseSchedule = (schedule: string, timezone?: null | string): Cron 
   new Cron(schedule, timezone ? { timezone } : {})
 
 /**
- * Throws a descriptive error when `schedule` is not a cron expression croner
- * understands, or `timezone` is not a valid IANA zone. Used to validate
- * triggers on save.
+ * Says what is wrong with a trigger's schedule, and which of the two fields
+ * it is about, or returns undefined when croner understands `schedule` and
+ * `timezone` is a valid IANA zone. Used to validate triggers on save, where
+ * the field decides under which input the admin form shows the message.
  */
-export const assertValidSchedule = (schedule: string, timezone?: null | string): void => {
+export const findScheduleProblem = (
+  schedule: string,
+  timezone?: null | string
+): { field: 'schedule' | 'timezone'; message: string } | undefined => {
   let cron: Cron
   try {
     cron = parseSchedule(schedule, timezone)
   } catch (error) {
-    throw new Error(
-      `Invalid cron expression "${schedule}": ${error instanceof Error ? error.message : String(error)}`
-    )
+    return {
+      field: 'schedule',
+      message: `Invalid cron expression "${schedule}": ${error instanceof Error ? error.message : String(error)}`,
+    }
   }
   try {
     // croner only applies the timezone when computing a run, so an unknown
     // zone surfaces here rather than in the constructor.
     cron.nextRun()
   } catch (error) {
-    throw new Error(
-      `Invalid timezone "${timezone}": ${error instanceof Error ? error.message : String(error)}`
-    )
+    return {
+      field: 'timezone',
+      message: `Invalid timezone "${timezone}": ${error instanceof Error ? error.message : String(error)}`,
+    }
   }
+  return undefined
 }
