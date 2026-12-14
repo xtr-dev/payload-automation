@@ -1,8 +1,8 @@
 # Field policy: keeping fields out of runs
 
-The `fieldPolicy` plugin option decides which fields of your documents workflows may see and store. The [README](../README.md#security) has the summary; this page has the rules.
+The `fieldPolicy` plugin option decides which fields of your documents workflows may see and store. The [Security](./security.md) page has the summary; this page has the rules.
 
-The terms *workflow*, *workflow step*, *run* and *job* are defined in the [README](../README.md#concepts).
+The terms *workflow*, *workflow step*, *run* and *job* are defined under [Concepts](./concepts.md).
 
 The examples on this page use a shop that is not part of the plugin: an `orders` collection (fields `number`, `status`, `total`, `accessToken`, a `customer` relationship and an `items` array with `sku` and `quantity`), a `customers` collection (fields `email`, `vatNumber` and a `billing` group with `iban`), a `payments` collection with an `order` relationship, and a `settings` global with an `apiSecret` field.
 

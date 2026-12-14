@@ -128,7 +128,7 @@ What changes:
 What to do:
 
 - **A step of yours relied on an empty `id` to fall back to `where`:** give the two cases a step each, and a `condition` on both. A step without an `id` reads or deletes by `where` as before.
-- **You test relationship values with `$type(…) = "object"`:** nothing. The expression gives the same result. `$id(value)` is the shorter form, see [Relationship fields](./README.md#relationship-fields).
+- **You test relationship values with `$type(…) = "object"`:** nothing. The expression gives the same result. `$id(value)` is the shorter form, see [Relationship fields](./docs/expressions.md#relationship-fields).
 - **An expression of yours binds its own `$id` variable:** nothing. A variable an expression binds itself takes precedence over the new function.
 
 No schema change.
@@ -160,7 +160,7 @@ workflowsPlugin({
 
 Also new: a step that calls `triggerWorkflowById` or `triggerCustomWorkflow` with its `req` gets `status: 'skipped'` with `reason: 'loop-self'` or `'loop-depth'` when the rules refuse the start. Jobs of the task `automation-workflow-run` have a new optional input `depth`; jobs queued by an earlier version have none and count as depth 0. No schema change: a job's input is stored as JSON.
 
-Details: [Workflows that start workflows](./README.md#workflows-that-start-workflows).
+Details: [Workflows that start workflows](./docs/triggers.md#workflows-that-start-workflows).
 
 ### A trigger or step that a workflow uses cannot be deleted
 

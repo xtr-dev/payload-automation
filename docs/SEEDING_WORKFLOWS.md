@@ -136,7 +136,7 @@ Trigger `parameters` by type:
 
 The collection or global a trigger listens to must be listed in the plugin options `collectionTriggers` / `globalTriggers`. A slug that is not listed there fails the seed with `Failed to seed workflow` and an error that names the slug and the option to add it to; no trigger or step is written. A hook that is not registered for a listed slug is accepted, but the trigger never fires.
 
-Step `input` values follow the README's [expression rules](../README.md#expressions): a string is evaluated only when the whole value is wrapped in `{{ }}`, and step outputs are referenced by slug (backtick-quoted when it contains a hyphen).
+Step `input` values follow the [expression rules](./expressions.md): a string is evaluated only when the whole value is wrapped in `{{ }}`, and step outputs are referenced by slug (backtick-quoted when it contains a hyphen).
 
 ## Troubleshooting
 
