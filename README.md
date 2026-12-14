@@ -111,6 +111,14 @@ The full manual is at **[plugins.xtr.dev/automation](https://plugins.xtr.dev/aut
 - [Limits and troubleshooting](https://github.com/xtr-dev/payload-automation/blob/main/docs/troubleshooting.md)
 - In depth: [seeding workflows](https://github.com/xtr-dev/payload-automation/blob/main/docs/SEEDING_WORKFLOWS.md), [field policy](https://github.com/xtr-dev/payload-automation/blob/main/docs/field-policy.md), [transactions](https://github.com/xtr-dev/payload-automation/blob/main/docs/transactions.md), [scheduled triggers](https://github.com/xtr-dev/payload-automation/blob/main/docs/scheduled-triggers.md), [retries and timeout](https://github.com/xtr-dev/payload-automation/blob/main/docs/retries-and-timeout.md), [HTTP request step](https://github.com/xtr-dev/payload-automation/blob/main/docs/http-request-step.md)
 
+## Works with
+
+- [`@xtr-dev/payload-mailing`](https://plugins.xtr.dev/mailing/): add its [`ScheduleEmailTask`](https://github.com/xtr-dev/payload-mailing/blob/main/docs/schedule-email-task.md) to `steps`, and a workflow can send an email through that plugin as one of its steps.
+- [`@xtr-dev/payload-notifications`](https://plugins.xtr.dev/notifications/): a workflow creates or reads notifications with the create-document and read-document steps. In [Kiln](https://kiln.xtr.dev/showcase#automation) a workflow sends a member a notification when their booking is paid ([`src/seed/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/seed/automation.ts)).
+- [`@xtr-dev/payload-tx`](https://plugins.xtr.dev/tx/) is installed with this plugin and handles its database transactions.
+
+All xtr-dev plugins are listed on [plugins.xtr.dev](https://plugins.xtr.dev/).
+
 ## Requirements
 
 - Payload `^3.79.1`, with `react` `^19.0.0` and (for the admin panel) `@payloadcms/ui` `^3.79.1`. The plugin does not depend on Next.js itself.
