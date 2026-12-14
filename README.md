@@ -31,9 +31,13 @@ workflowsPlugin({
 
 > **v0.x**: minor versions may contain breaking changes until 1.0. See [UPGRADING.md](https://github.com/xtr-dev/payload-automation/blob/main/UPGRADING.md).
 
+## Live demo
+
+[Kiln](https://kiln.xtr.dev/) is a demo site for a made-up ceramics studio, built on Payload with this plugin and five other xtr-dev plugins. It runs seven workflows: they write paid bookings and shop orders to a studio log, page a technician when a kiln temperature webhook reports 1250 °C or more, mail the admins a report every morning at 07:00 and cancel shop orders left unpaid for 30 minutes. The studio log and a button that starts the digest workflow are on [/showcase#automation](https://kiln.xtr.dev/showcase#automation), and the run history is on [/showcase/automation](https://kiln.xtr.dev/showcase/automation). The workflows are defined in [`src/seed/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/seed/automation.ts) and the plugin is configured in [`src/plugins/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/plugins/automation.ts).
+
 ## Contents
 
-[Requirements](#requirements) · [Quick start](#quick-start) · [Concepts](#concepts) · [Security](#security) · [Triggers](#triggers) ([hooks](#collection-and-global-hooks), [webhooks](#webhooks), [loops](#workflows-that-start-workflows), [schedules](#schedules), [from code](#from-code), [transactions](#transactions)) · [Expressions](#expressions) · [Steps](#steps) ([built-in](#built-in-step-types), [custom](#custom-step-types), [order and failure](#order-and-failure)) · [Runs and statuses](#runs-and-statuses) · [Function reference](#function-reference) · [Plugin options](#plugin-options) · [Access control and Run As](#access-control-and-run-as) · [Limits and known problems](#limits-and-known-problems) · [When a workflow does not run](#when-a-workflow-does-not-run) · [More documentation](#more-documentation)
+[Live demo](#live-demo) · [Requirements](#requirements) · [Quick start](#quick-start) · [Concepts](#concepts) · [Security](#security) · [Triggers](#triggers) ([hooks](#collection-and-global-hooks), [webhooks](#webhooks), [loops](#workflows-that-start-workflows), [schedules](#schedules), [from code](#from-code), [transactions](#transactions)) · [Expressions](#expressions) · [Steps](#steps) ([built-in](#built-in-step-types), [custom](#custom-step-types), [order and failure](#order-and-failure)) · [Runs and statuses](#runs-and-statuses) · [Function reference](#function-reference) · [Plugin options](#plugin-options) · [Access control and Run As](#access-control-and-run-as) · [Limits and known problems](#limits-and-known-problems) · [When a workflow does not run](#when-a-workflow-does-not-run) · [More documentation](#more-documentation)
 
 ## Requirements
 
