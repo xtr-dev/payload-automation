@@ -27,7 +27,7 @@ export default buildConfig({
 })
 ```
 
-With the default settings you need no `jobs` configuration and no job runner: steps run inside the request that triggered them. If your config has a `jobs` key of its own (for `autoRun`, say), the plugin adds its tasks to it and keeps your settings; a `tasks` array is not needed.
+With the default settings you need no `jobs` configuration and no job runner: steps run inside the request that triggered them. If your config has a `jobs` key of its own (for example for `autoRun`), the plugin adds its tasks to it and keeps your settings; a `tasks` array is not needed.
 
 **3. Create the database tables** (Postgres and SQLite; MongoDB needs nothing). The plugin adds four collections, and four fields on `payload-jobs`, the collection of Payload's job queue. Run `pnpm payload migrate:create automation`, then `pnpm payload migrate`. In development with schema push (the default of the SQL adapters outside production) Payload creates the tables on the next start and you can skip both.
 
@@ -67,7 +67,7 @@ Add the workflow to the options from step 2: `workflowsPlugin({ /* as above */ s
 
 **Workflow Runs** has one row with status **Completed**; open it to see the trigger data (the new user) and, under **Step Results**, the step `send-email` with status `succeeded`, its output, and its input: for a user with the address `ada@example.com`, `{ "to": "ada@example.com", "subject": "Welcome!", "text": "Thanks for joining, ada@example.com" }`.
 
-Without an email adapter Payload logs `Email attempted without being configured` and the step still succeeds; configure [Payload email](https://payloadcms.com/docs/email/overview) to send for real. The call that created the user returned only after the workflow had finished: by default a workflow runs inside the operation that triggers it.
+Without an email adapter Payload logs `Email attempted without being configured` and the step still succeeds; configure [Payload email](https://payloadcms.com/docs/email/overview) to send the email. The call that created the user returned only after the workflow had finished: by default a workflow runs inside the operation that triggers it.
 
 To build the same workflow by hand, create three documents:
 

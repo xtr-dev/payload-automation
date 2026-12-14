@@ -20,7 +20,7 @@ A failed step has no output: the response body of a 4xx or 5xx answer is not ava
 
 **`retries` and the step's retry policy.** `retries` (0 to 5) sends the request again inside one attempt of the step, `retryDelay` ms apart. That happens after a network error or timeout, and after a 408, 429 or 5xx response when `failOnErrorStatus` is on. Any other 4xx fails the attempt at once, and so does a refused address. `timeout` applies to each request separately.
 
-The retry policy of the workflow step (`maxRetries`) comes on top: each of its attempts runs the step, with its `retries`, again. A step with `retries: 2` under a policy with `maxRetries: 3` can send up to twelve requests.
+The retry policy of the workflow step (`maxRetries`) applies in addition: each of its attempts runs the step, with its `retries`, again. A step with `retries: 2` under a policy with `maxRetries: 3` can send up to twelve requests.
 
 ## Internal addresses are blocked
 
