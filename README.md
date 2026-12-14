@@ -33,7 +33,9 @@ workflowsPlugin({
 
 ## Live demo
 
-[Kiln](https://kiln.xtr.dev/) is a demo site for a made-up ceramics studio, built on Payload with this plugin and five other xtr-dev plugins. It runs seven workflows: they write paid bookings and shop orders to a studio log, page a technician when a kiln temperature webhook reports 1250 °C or more, mail the admins a report every morning at 07:00 and cancel shop orders left unpaid for 30 minutes. The studio log and a button that starts the digest workflow are on [/showcase#automation](https://kiln.xtr.dev/showcase#automation), and the run history is on [/showcase/automation](https://kiln.xtr.dev/showcase/automation). The workflows are defined in [`src/seed/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/seed/automation.ts) and the plugin is configured in [`src/plugins/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/plugins/automation.ts).
+[Kiln](https://kiln.xtr.dev/) is a demo site for a made-up ceramics studio, built on Payload with this plugin and five other xtr-dev plugins. It runs seven workflows: they write paid bookings and shop orders to a studio log, page a technician when a kiln temperature webhook reports 1250 °C or more, mail the admins a report every morning at 07:00 and cancel shop orders left unpaid for 30 minutes.
+
+The studio log and a button that starts the digest workflow are on [/showcase#automation](https://kiln.xtr.dev/showcase#automation), and the run history is on [/showcase/automation](https://kiln.xtr.dev/showcase/automation). The workflows are defined in [`src/seed/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/seed/automation.ts) and the plugin is configured in [`src/plugins/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/plugins/automation.ts).
 
 ## Installation
 

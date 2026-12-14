@@ -26,7 +26,9 @@ Step inputs and conditions use [JSONata](https://docs.jsonata.org), a query lang
 | `trigger.firedTrigger` | The trigger document that fired (hook, webhook and scheduled triggers) |
 | `steps.<slug>.output`, `steps.<slug>.state`, `steps.<slug>.error` | Output, state and error of an earlier workflow step, by its `slug`. `state` has the values of a step's [status](./runs.md#runs-and-statuses) |
 
-A slug with a hyphen must be quoted with backticks, because JSONata reads `-` as minus: `` {{steps.`send-email`.output.messageId}} ``. A step is also available under its step name when that does not collide with a slug; quote a name with spaces the same way. Besides JSONata's own functions, expressions can call `$now()` (ISO time), `$timestamp()` (milliseconds), `$uuid()`, `$default(value, fallback)`, `$coalesce(a, b, ...)`, `$json(string)`, `$stringify(value)`, `$keys(obj)`, `$values(obj)`, `$has(obj, key)`, `$id(value)` for [relationship fields](#relationship-fields), and `$env(name)`, which returns an environment variable only when its name starts with `PUBLIC_`.
+A slug with a hyphen must be quoted with backticks, because JSONata reads `-` as minus: `` {{steps.`send-email`.output.messageId}} ``. A step is also available under its step name when that does not collide with a slug; quote a name with spaces the same way.
+
+Besides JSONata's own functions, expressions can call `$now()` (ISO time), `$timestamp()` (milliseconds), `$uuid()`, `$default(value, fallback)`, `$coalesce(a, b, ...)`, `$json(string)`, `$stringify(value)`, `$keys(obj)`, `$values(obj)`, `$has(obj, key)`, `$id(value)` for [relationship fields](#relationship-fields), and `$env(name)`, which returns an environment variable only when its name starts with `PUBLIC_`.
 
 ### Relationship fields
 
@@ -48,4 +50,6 @@ The `id` input of the `read-document`, `update-document` and `delete-document` s
 
 `trigger.doc` of an `afterChange`, `afterRead` or `afterDelete` hook follows the `depth` of the operation in this way. `trigger.previousDoc` and `trigger.data` have IDs at any depth.
 
-**When an expression fails.** An expression is stopped after 5 seconds. A condition that fails or times out counts as false. A step input expression that does not parse, fails or times out fails its step before the step's task runs: the step is recorded as `failed` with an error that names the input (`The expression in input "body.id" could not be evaluated: …`), the step's retry policy does not apply, and the workflow's `errorHandling` decides what happens to the run. One that evaluates to nothing is not a failure and leaves the key out. To pass text that starts with `{{` and ends with `}}` to a step as written, make it a JSONata string: `{{"{{name}} and {{site}}"}}`.
+**When an expression fails.** An expression is stopped after 5 seconds. A condition that fails or times out counts as false. A step input expression that does not parse, fails or times out fails its step before the step's task runs: the step is recorded as `failed` with an error that names the input (`The expression in input "body.id" could not be evaluated: …`), the step's retry policy does not apply, and the workflow's `errorHandling` decides what happens to the run. One that evaluates to nothing is not a failure and leaves the key out.
+
+To pass text that starts with `{{` and ends with `}}` to a step as written, make it a JSONata string: `{{"{{name}} and {{site}}"}}`.
