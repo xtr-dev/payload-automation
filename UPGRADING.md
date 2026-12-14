@@ -6,7 +6,7 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
-## Unreleased
+## 0.13.0
 
 The next release is 0.13.0. A caret range does not reach it: for a 0.x version npm and pnpm read `^0.11.0` as "0.11.x only" and `^0.12.0` as "0.12.x only". To get the changes below, raise the range in your `package.json` to `^0.13.0` yourself.
 
