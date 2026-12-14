@@ -295,7 +295,7 @@ The same holds for any other object that appears twice in what a run stores (`tr
 
 ### Step types are registered whatever your `jobs` config looks like
 
-A Payload config with a `jobs` key but no `tasks` array (only `autoRun`, say) used to leave all of the plugin's step types unregistered, and every step failed with `The following field is invalid: Task Slug`. The plugin now adds its tasks to any `jobs` config and keeps your other settings. Nothing to do; a `tasks: []` you added as a workaround can stay or go.
+A Payload config with a `jobs` key but no `tasks` array (for example only `autoRun`) used to leave all of the plugin's step types unregistered, and every step failed with `The following field is invalid: Task Slug`. The plugin now adds its tasks to any `jobs` config and keeps your other settings. Nothing to do; a `tasks: []` you added as a workaround can stay or go.
 
 ### The HTTP step fails on a 4xx or 5xx response
 

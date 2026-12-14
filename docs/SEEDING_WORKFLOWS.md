@@ -1,4 +1,4 @@
-# Seeding Read-Only Workflows
+# Seeding read-only workflows
 
 `seedWorkflows` creates template workflows on startup. They are marked `readOnly`, so users can look at them but not change or delete them.
 

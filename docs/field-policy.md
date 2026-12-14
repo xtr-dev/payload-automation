@@ -40,7 +40,7 @@ workflowsPlugin({
 })
 ```
 
-**Which rule to use.** An allowlist for a collection that holds secrets: a field added to it later is hidden until you list it, and no expression can read an unlisted field in any execution mode. A denylist for the odd field in a collection that is otherwise fine to show: everything else keeps working without a list to maintain.
+**Which rule to use.** An allowlist for a collection that holds secrets: a field added to it later is hidden until you list it, and no expression can read an unlisted field in any execution mode. A denylist for a few fields in a collection that is otherwise fine to show: everything else keeps working without a list to maintain.
 
 > **A denylist alone does not stop expressions.** With `execution.mode: 'inline'` and without `hideFromExpressions: true`, a condition or step input can still read a denied field of the trigger document by naming it, `{{trigger.doc.accessToken}}`. That value is then an ordinary step input and is stored as one. Set `hideFromExpressions: true` whenever you use a denylist or `hiddenFields`.
 
