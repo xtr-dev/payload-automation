@@ -87,7 +87,9 @@ if (result.status === 'failed') console.error(result.error, result.runId)
 const results = await triggerCustomWorkflow(payload, { data: { source: 'import' } })
 ```
 
-The third argument must be the `type` of one of the workflow's trigger documents, normally `'manual'`; with any other value the call throws. Despite its name, `triggerCustomWorkflow` cannot define trigger types of your own; the five types are fixed. It starts every enabled workflow with a manual trigger (at most 100). Both functions evaluate the trigger document's `condition`, as a hook does, against `trigger.data` (the data you pass), `trigger.type` and `trigger.triggeredAt`; `triggerCustomWorkflow` adds `trigger.user`. A workflow whose condition is false is not started: no run is stored, and its result has `status: 'skipped'`. When a workflow has several trigger documents of that type, it starts if one of them has no condition or a true one.
+The third argument must be the `type` of one of the workflow's trigger documents, normally `'manual'`; with any other value the call throws. Despite its name, `triggerCustomWorkflow` cannot define trigger types of your own; the five types are fixed. It starts every enabled workflow with a manual trigger (at most 100).
+
+Both functions evaluate the trigger document's `condition`, as a hook does, against `trigger.data` (the data you pass), `trigger.type` and `trigger.triggeredAt`; `triggerCustomWorkflow` adds `trigger.user`. A workflow whose condition is false is not started: no run is stored, and its result has `status: 'skipped'`. When a workflow has several trigger documents of that type, it starts if one of them has no condition or a true one.
 
 | Result `status` | Situation | Meaning |
 |---|---|---|

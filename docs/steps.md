@@ -19,7 +19,9 @@ Only `http-request-step` has the `-step` suffix. A failed HTTP step's `error` is
 
 ### When the `id` input is empty
 
-The `id` of `read-document`, `update-document` and `delete-document` is an ID, a document, or a [relationship value](./expressions.md#relationship-fields). When a step has an `id` and its expression evaluates to nothing, for example `{{trigger.doc.author}}` on a document without an author, the step fails with `Input "id" is empty: its expression evaluated to no value, so there is no document to act on`. It does not fall back to `where`. A value that holds no ID, such as a list or an object without an `id`, fails the step with a message that says what it got: `Input "id" is not a document ID: got an object without an "id". Pass an ID, a document or a relationship value`. Both failures happen before the step's task runs, so the step's retry policy does not apply.
+The `id` of `read-document`, `update-document` and `delete-document` is an ID, a document, or a [relationship value](./expressions.md#relationship-fields). When a step has an `id` and its expression evaluates to nothing, for example `{{trigger.doc.author}}` on a document without an author, the step fails with `Input "id" is empty: its expression evaluated to no value, so there is no document to act on`. It does not fall back to `where`.
+
+A value that holds no ID, such as a list or an object without an `id`, fails the step with a message that says what it got: `Input "id" is not a document ID: got an object without an "id". Pass an ID, a document or a relationship value`. Both failures happen before the step's task runs, so the step's retry policy does not apply.
 
 To read or delete by `where`, leave `id` out of the step.
 
@@ -48,7 +50,9 @@ export const SlackMessageStep: TaskConfig<'slack-message'> = {
 }
 ```
 
-Pass it as `workflowsPlugin({ steps: [SlackMessageStep] })`. The plugin registers it in `jobs.tasks`; do not add it there yourself. A step fails when its handler throws or returns `{ state: 'failed', errorMessage }`; the message becomes the step's `error`. A handler that reads or writes documents acts with full access, whatever the workflow's Run as setting, unless it spreads the `access` that `getRunAs` returns into its Local API calls. This handler reads an example `orders` collection with the access the workflow runs as:
+Pass it as `workflowsPlugin({ steps: [SlackMessageStep] })`. The plugin registers it in `jobs.tasks`; do not add it there yourself. A step fails when its handler throws or returns `{ state: 'failed', errorMessage }`; the message becomes the step's `error`.
+
+A handler that reads or writes documents acts with full access, whatever the workflow's Run as setting, unless it spreads the `access` that `getRunAs` returns into its Local API calls. This handler reads an example `orders` collection with the access the workflow runs as:
 
 ```typescript
 import { getRunAs } from '@xtr-dev/payload-automation/server'
