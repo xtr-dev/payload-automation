@@ -1,6 +1,6 @@
 # The HTTP request step
 
-`http-request-step` sends one HTTP request and returns the response. Its inputs and outputs are listed in the [README](../README.md#built-in-step-types). This page covers when the step fails, which addresses it may call, and what a run stores of its credentials.
+`http-request-step` sends one HTTP request and returns the response. Its inputs and outputs are listed under [Built-in step types](./steps.md#built-in-step-types). This page covers when the step fails, which addresses it may call, and what a run stores of its credentials.
 
 ## When the step fails
 

@@ -2,7 +2,7 @@
 
 When a workflow starts relative to the database transaction of the operation that triggered it, what the plugin does on a database without transactions, and what a call from your own code returns when it is made inside a transaction.
 
-The terms *workflow*, *trigger*, *run* and *job* are defined in the [README](../README.md#concepts). `execution.mode` is the plugin option that chooses between running steps in the triggering call (`'inline'`, the default) and in your job runner (`'queue'`).
+The terms *workflow*, *trigger*, *run* and *job* are defined under [Concepts](./concepts.md). `execution.mode` is the plugin option that chooses between running steps in the triggering call (`'inline'`, the default) and in your job runner (`'queue'`).
 
 Transaction handling comes from [`@xtr-dev/payload-tx`](https://github.com/xtr-dev/payload-tx), which is installed with the plugin.
 
