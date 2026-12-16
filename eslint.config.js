@@ -24,6 +24,10 @@ export const defaultESLintIgnores = [
 ]
 
 export default [
+    // The scripts of the upgrade test run inside a host application that the test installs,
+    // against the plugin as a package. They are in no TypeScript project, so the typed
+    // rules cannot parse them.
+    { ignores: ['upgrade-test/**'] },
     ...payloadEsLintConfig.map(config => {
         if (!config.rules) return config
         return {
