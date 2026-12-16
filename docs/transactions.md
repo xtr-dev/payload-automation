@@ -2,7 +2,7 @@
 
 When a workflow starts relative to the database transaction of the operation that triggered it, what the plugin does on a database without transactions, and what a call from your own code returns when it is made inside a transaction.
 
-The terms *workflow*, *trigger*, *run* and *job* are defined in the [README](../README.md#concepts). `execution.mode` is the plugin option that chooses between running steps in the triggering call (`'inline'`, the default) and in your job runner (`'queue'`).
+The terms *workflow*, *trigger*, *run* and *job* are defined under [Concepts](./concepts.md). `execution.mode` is the plugin option that chooses between running steps in the triggering call (`'inline'`, the default) and in your job runner (`'queue'`).
 
 Transaction handling comes from [`@xtr-dev/payload-tx`](https://github.com/xtr-dev/payload-tx), which is installed with the plugin.
 
@@ -34,7 +34,9 @@ With `execution.mode: 'queue'` nothing is deferred: the `pending` run and its jo
 
 ### How the plugin learns that a transaction ended
 
-The plugin learns about the commit or rollback from the database adapter's `commitTransaction` and `rollbackTransaction`, which Payload calls for every transaction. If your own code ends a transaction another way (through a reference to those methods taken before the plugin loaded, or on the database client directly), the plugin notices within a few seconds that the transaction is gone and runs the waiting workflows, with a warning in the log. It cannot tell whether such a transaction was committed, so in this one case **a workflow can run for a change that was rolled back**.
+The plugin learns about the commit or rollback from the database adapter's `commitTransaction` and `rollbackTransaction`, which Payload calls for every transaction. If your own code ends a transaction another way (through a reference to those methods taken before the plugin loaded, or on the database client directly), the plugin notices within a few seconds that the transaction is gone and runs the waiting workflows, with a warning in the log.
+
+It cannot tell whether such a transaction was committed, so in this one case **a workflow can run for a change that was rolled back**.
 
 A workflow that is waiting for a commit is dropped when Postgres or SQLite cannot commit the transaction because a statement in it failed.
 

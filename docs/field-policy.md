@@ -1,8 +1,8 @@
 # Field policy: keeping fields out of runs
 
-The `fieldPolicy` plugin option decides which fields of your documents workflows may see and store. The [README](../README.md#security) has the summary; this page has the rules.
+The `fieldPolicy` plugin option decides which fields of your documents workflows may see and store. The [Security](./security.md) page has the summary; this page has the rules.
 
-The terms *workflow*, *workflow step*, *run* and *job* are defined in the [README](../README.md#concepts).
+The terms *workflow*, *workflow step*, *run* and *job* are defined under [Concepts](./concepts.md).
 
 The examples on this page use a shop that is not part of the plugin: an `orders` collection (fields `number`, `status`, `total`, `accessToken`, a `customer` relationship and an `items` array with `sku` and `quantity`), a `customers` collection (fields `email`, `vatNumber` and a `billing` group with `iban`), a `payments` collection with an `order` relationship, and a `settings` global with an `apiSecret` field.
 
@@ -12,7 +12,9 @@ A hook or a document step hands the workflow documents as the Local API reads th
 
 Only auth secrets are removed without a policy: the keys `hash`, `salt`, `password`, `resetPasswordToken`, `resetPasswordExpiration`, `_verificationToken`, `apiKey` and `apiKeyIndex` are dropped from stored runs, step inputs and step outputs at any depth, and the session token keys `token` and `refreshToken` are dropped from stored trigger data outside the document. This works on object keys: a scalar that an expression picks out by name (`{{trigger.previousDoc.hash}}`) is stored like any value.
 
-One exception, which concerns what a step receives and not what is stored: a key from that list that the workflow's author wrote into the step's own configuration, such as `authentication.password` on an HTTP step or `data.password` on a `create-document` step, reaches the step's handler with its value. The stored input (on the run, in `context`, on the job in `payload-jobs`) and the input later steps read as `steps.<slug>.input` have `[redacted]` under that key. The exception covers the keys the configuration spells out and nothing below an expression: in `{ password: '{{trigger.previousDoc}}' }` the handler gets the document under `password`, without its `hash` and `salt`, and the stored input has `password: '[redacted]'`. Credentials of HTTP requests are replaced in stored inputs in the same way, see [Credentials in stored runs](./http-request-step.md#credentials-in-stored-runs).
+One exception, which concerns what a step receives and not what is stored: a key from that list that the workflow's author wrote into the step's own configuration, such as `authentication.password` on an HTTP step or `data.password` on a `create-document` step, reaches the step's handler with its value. The stored input (on the run, in `context`, on the job in `payload-jobs`) and the input later steps read as `steps.<slug>.input` have `[redacted]` under that key.
+
+The exception covers the keys the configuration spells out and nothing below an expression: in `{ password: '{{trigger.previousDoc}}' }` the handler gets the document under `password`, without its `hash` and `salt`, and the stored input has `password: '[redacted]'`. Credentials of HTTP requests are replaced in stored inputs in the same way, see [Credentials in stored runs](./http-request-step.md#credentials-in-stored-runs).
 
 ## Rules
 
@@ -38,7 +40,7 @@ workflowsPlugin({
 })
 ```
 
-**Which rule to use.** An allowlist for a collection that holds secrets: a field added to it later is hidden until you list it, and no expression can read an unlisted field in any execution mode. A denylist for the odd field in a collection that is otherwise fine to show: everything else keeps working without a list to maintain.
+**Which rule to use.** An allowlist for a collection that holds secrets: a field added to it later is hidden until you list it, and no expression can read an unlisted field in any execution mode. A denylist for a few fields in a collection that is otherwise fine to show: everything else keeps working without a list to maintain.
 
 > **A denylist alone does not stop expressions.** With `execution.mode: 'inline'` and without `hideFromExpressions: true`, a condition or step input can still read a denied field of the trigger document by naming it, `{{trigger.doc.accessToken}}`. That value is then an ordinary step input and is stored as one. Set `hideFromExpressions: true` whenever you use a denylist or `hiddenFields`.
 
@@ -56,7 +58,9 @@ workflowsPlugin({
 
 ## Where a rule applies
 
-A rule belongs to the collection, not to the place a document enters the workflow. The plugin follows the Payload config from the document it is given into every document populated inside it, through relationship, upload and join fields (single, `hasMany` and polymorphic; inside groups, arrays, blocks, tabs and localized fields; and uploads, relationships and internal links embedded in rich text), to any depth, and applies each collection's own rule to each document it finds. A `read-document` step on `payments` with `depth: 1` therefore returns the payment's order without the fields the `orders` rule removes.
+A rule belongs to the collection, not to the place a document enters the workflow. The plugin follows the Payload config from the document it is given into every document populated inside it, through relationship, upload and join fields (single, `hasMany` and polymorphic; inside groups, arrays, blocks, tabs and localized fields; and uploads, relationships and internal links embedded in rich text), to any depth, and applies each collection's own rule to each document it finds.
+
+A `read-document` step on `payments` with `depth: 1` therefore returns the payment's order without the fields the `orders` rule removes.
 
 A path can also be written through a relationship field: `customer.email` in the rule of `orders`. It applies to the customer when the order holds the populated document instead of an id, and it applies in addition to the `customers` rule, never instead of it:
 
@@ -69,7 +73,9 @@ fieldPolicy: {
 }
 ```
 
-Here `trigger.doc.customer` of an order keeps only its `id`: the `orders` rule narrows the populated customer to `email`, and the `customers` rule then removes `email`. With `orders: { allow: ['number', 'customer'] }` the populated customer keeps every field the `customers` rule leaves. Under an allowlist a populated document narrowed this way keeps its `id` but not `createdAt`, `updatedAt` or `_status`, unless the path lists them. A path through a relationship has no effect on a customer the workflow reaches another way (a `read-document` step on `customers`, a relationship from another collection); to hide a field of a customer everywhere, put it in the `customers` rule.
+Here `trigger.doc.customer` of an order keeps only its `id`: the `orders` rule narrows the populated customer to `email`, and the `customers` rule then removes `email`. With `orders: { allow: ['number', 'customer'] }` the populated customer keeps every field the `customers` rule leaves. Under an allowlist a populated document narrowed this way keeps its `id` but not `createdAt`, `updatedAt` or `_status`, unless the path lists them.
+
+A path through a relationship has no effect on a customer the workflow reaches another way (a `read-document` step on `customers`, a relationship from another collection); to hide a field of a customer everywhere, put it in the `customers` rule.
 
 | Where | What is cleaned |
 |---|---|

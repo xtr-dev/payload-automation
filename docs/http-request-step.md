@@ -1,6 +1,6 @@
 # The HTTP request step
 
-`http-request-step` sends one HTTP request and returns the response. Its inputs and outputs are listed in the [README](../README.md#built-in-step-types). This page covers when the step fails, which addresses it may call, and what a run stores of its credentials.
+`http-request-step` sends one HTTP request and returns the response. Its inputs and outputs are listed under [Built-in step types](./steps.md#built-in-step-types). This page covers when the step fails, which addresses it may call, and what a run stores of its credentials.
 
 ## When the step fails
 
@@ -18,7 +18,9 @@ A failed step has no output: the response body of a 4xx or 5xx answer is not ava
 
 **To accept error statuses**, set the step input `failOnErrorStatus: false` (the checkbox *Fail on error status* in the admin panel). The step then succeeds on every response, and later steps read `steps.<slug>.output.status` and `.body`. Use it for an endpoint where a 404 or 409 is an answer and not a failure.
 
-**`retries` and the step's retry policy.** `retries` (0 to 5) sends the request again inside one attempt of the step, `retryDelay` ms apart. That happens after a network error or timeout, and after a 408, 429 or 5xx response when `failOnErrorStatus` is on. Any other 4xx fails the attempt at once, and so does a refused address. `timeout` applies to each request separately. The retry policy of the workflow step (`maxRetries`) comes on top: each of its attempts runs the step, with its `retries`, again. A step with `retries: 2` under a policy with `maxRetries: 3` can send up to twelve requests.
+**`retries` and the step's retry policy.** `retries` (0 to 5) sends the request again inside one attempt of the step, `retryDelay` ms apart. That happens after a network error or timeout, and after a 408, 429 or 5xx response when `failOnErrorStatus` is on. Any other 4xx fails the attempt at once, and so does a refused address. `timeout` applies to each request separately.
+
+The retry policy of the workflow step (`maxRetries`) applies in addition: each of its attempts runs the step, with its `retries`, again. A step with `retries: 2` under a policy with `maxRetries: 3` can send up to twelve requests.
 
 ## Internal addresses are blocked
 

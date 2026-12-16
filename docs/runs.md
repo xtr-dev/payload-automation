@@ -1,6 +1,28 @@
 # Runs: reading, discarding and retrying
 
-A *run* is one execution of a workflow, stored as a document in the `workflow-runs` collection. The other terms used here (*workflow*, *step document*, *workflow step*, *job*) are defined in the [README](../README.md#concepts).
+A *run* is one execution of a workflow, stored as a document in the `workflow-runs` collection. The other terms used here (*workflow*, *step document*, *workflow step*, *job*) are defined under [Concepts](./concepts.md).
+
+## Runs and statuses
+
+Every execution is a document in `workflow-runs` (admin panel: **Automation > Workflow Runs**) with `triggerData`, `stepResults`, `context` (the trigger data and step outputs that expressions read), `logs`, `error` and a status. The plugin never deletes runs, except those for which a workflow's [`discardRunWhen`](./concepts.md) expression is true.
+
+<p align="center"><img src="https://raw.githubusercontent.com/xtr-dev/payload-automation/main/.github/assets/screenshots/workflow-runs-list.png" width="820" alt="The Workflow Runs list in the admin panel: nine runs with their workflow, a Completed or Failed status, the trigger that fired, start time and duration."></p>
+
+| Status | Of a run | Of a step (an entry of `stepResults`) |
+|---|---|---|
+| `pending` | Queue mode: stored, waiting for your job runner, or paused until a step's retry is due | Not started, or waiting for a retry |
+| `running` | Steps are executing | Executing |
+| `completed` | Every step succeeded or was skipped, or steps failed under `errorHandling: 'continue'` | |
+| `succeeded` | | The task returned an output |
+| `failed` | A step failed under `stop` or `retry`, the run timed out, or it could not start (for example its run-as user no longer exists). `error` has the reason | The last attempt failed; `error` has the message |
+| `cancelled` | Your code called [`cancelWorkflowRun`](./runs.md#cancelling-a-run) before the run had finished | |
+| `skipped` | | Its condition was false, a step it depends on failed under `errorHandling: 'continue'` and the step has no condition of its own, or the run was cancelled before the step started |
+
+The stored field is called `status` in both places. Expressions read a step's status as `steps.<slug>.state`, and a task handler returns it as `state`: the same values under another name.
+
+<p align="center"><img src="https://raw.githubusercontent.com/xtr-dev/payload-automation/main/.github/assets/screenshots/workflow-run-step-result.png" width="820" alt="One step result of a stored run: status Succeeded, start and completion time, duration, the input the step received and the document it returned as output."></p>
+
+Reading a step result, discarding runs with `discardRunWhen`, `cancelWorkflowRun` (stop a run that has not finished) and `retryWorkflowRun` (start a new run from a stored one): [runs.md](./runs.md).
 
 ## Fields of a run
 
@@ -8,7 +30,7 @@ A *run* is one execution of a workflow, stored as a document in the `workflow-ru
 |---|---|
 | `workflow` | The workflow that ran. |
 | `firedTrigger` | The trigger document that started it (empty when that document has been deleted). |
-| `status` | `pending`, `running`, `completed`, `failed` or `cancelled` (see the [README](../README.md#runs-and-statuses)). |
+| `status` | `pending`, `running`, `completed`, `failed` or `cancelled` (see [Runs and statuses](#runs-and-statuses)). |
 | `startedAt`, `completedAt`, `duration` | Timing; `duration` is in milliseconds. On a cancelled run `completedAt` is the moment it was cancelled. |
 | `triggerData`, `inputs` | What the trigger handed the workflow: the hook arguments, the webhook body, the data passed from code. Both fields hold the same value. |
 | `stepResults` | One entry per workflow step: `step` (the step document), `slug`, `stepName`, `stepIndex`, `status`, `startedAt`, `completedAt`, `duration`, `input` (after expressions were evaluated, with `[redacted]` in place of [credentials](./http-request-step.md#credentials-in-stored-runs)), `output`, `error`, `attempts`, `retryCount`, `lastError`, `nextRetryAt`. |
@@ -19,7 +41,7 @@ A *run* is one execution of a workflow, stored as a document in the `workflow-ru
 | `error` | The error that ended a failed run. |
 | `logs` | Entries with `timestamp`, `level` and `message`: start, retries, field policy warnings, the end. |
 
-What these fields can contain, and how to limit it, is covered under [Security](../README.md#security) and in [field-policy.md](./field-policy.md).
+What these fields can contain, and how to limit it, is covered under [Security](./security.md) and in [field-policy.md](./field-policy.md).
 
 Runs are never deleted by the plugin, apart from `discardRunWhen` below. Clean old runs up yourself if the collection grows.
 

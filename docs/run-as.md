@@ -1,14 +1,34 @@
 # Run As: whose access a workflow's steps act with
 
-Every workflow has a **Run as** setting (the `runAs` field). The [README](../README.md#access-control-and-run-as) has the table of the three modes; this page has the rules behind them.
+Every workflow has a **Run as** setting (the `runAs` field). [Access control and Run As](#access-control-and-run-as) below has the table of the three modes; the rest of this page has the rules behind them.
 
-The terms *workflow*, *trigger document*, *step document*, *workflow step* and *run* are defined in the [README](../README.md#concepts). The examples use an `orders` collection that is not part of the plugin.
+The terms *workflow*, *trigger document*, *step document*, *workflow step* and *run* are defined under [Concepts](./concepts.md). The examples use an `orders` collection that is not part of the plugin.
 
 | `runAs` | The steps act as |
 |---|---|
 | `author` | The user who last saved the workflow. |
 | `trigger-user` | The user whose request fired the trigger; public access when nobody was logged in. |
 | `system` | Nobody: full access (`overrideAccess: true`). |
+
+## Access control and Run As
+
+**Who may use the automation collections.** By default every operation on `workflows`, `automation-triggers`, `automation-steps` and `workflow-runs`, reads included, requires a user who can access the admin panel: a user of the `admin.user` collection who passes that collection's `access.admin`, if it has one. Users of other auth collections are refused.
+
+Override an operation per collection with the `access` option, for example `access: { 'workflow-runs': { read: ({ req }) => Boolean(req.user) } }` to let every logged-in user read runs; operations you leave out keep the default.
+
+Read-only (seeded) workflows, and the trigger and step documents they use, cannot be updated or deleted through the API, whatever the override. A trigger or step document that any workflow still uses cannot be deleted either: the delete is refused with status 409 and the names of those workflows, until the document is taken out of them (an unpublished draft of a workflow counts, its older versions do not).
+
+In a bulk delete only the used documents are refused. Code that calls the Local API without access control (`overrideAccess: true`, its default) is not held up by either rule.
+
+**Whose access the steps act with** is the workflow's **Run as** field (`runAs`):
+
+| `runAs` | The steps act as | Default for | Notes |
+|---|---|---|---|
+| `author` | The user who last saved the workflow | Workflows created in the admin panel, REST or GraphQL | Saving a workflow makes you its author. For hook triggers the document that fired the hook (`trigger.doc`, and the other documents in the trigger data) is reduced to what the author may read, which costs a user lookup and access checks on every event |
+| `trigger-user` | The user whose request fired the trigger; public access when nobody was logged in | | Not available with scheduled and webhook triggers |
+| `system` | Nobody: full access | Workflows from `seedWorkflows` or created by code without a user | Nobody may choose it in the admin panel until you grant it with `runAs.allowSystem` |
+
+The setting applies to the four document step types. `http-request-step`, `send-email` and custom step types that do not call `getRunAs` are not limited by it. Rules for authors, trigger and step documents shared between workflows, queued runs and custom steps: [run-as.md](./run-as.md).
 
 ## What a mode changes
 
@@ -76,7 +96,9 @@ workflowsPlugin({
 })
 ```
 
-The function is asked on create and on every update of a workflow whose mode is `system` after the save. That includes changing another field of a workflow that already runs as `system`: without the permission such an edit is refused with a validation error on `runAs`, and nothing is saved. To edit it anyway, set **Run as** to `author` or `trigger-user` in the same save; the workflow then runs with that user's access. The plugin refuses instead of switching the mode for you, because a workflow that silently loses access tends to fail later, somewhere else.
+The function is asked on create and on every update of a workflow whose mode is `system` after the save. That includes changing another field of a workflow that already runs as `system`: without the permission such an edit is refused with a validation error on `runAs`, and nothing is saved.
+
+To edit it anyway, set **Run as** to `author` or `trigger-user` in the same save; the workflow then runs with that user's access. The plugin refuses instead of switching the mode for you, because a workflow that silently loses access tends to fail later, somewhere else.
 
 Code that calls the Local API without `overrideAccess: false` is not asked: it can already do anything. That is how seeded workflows are saved as `system`.
 
@@ -89,7 +111,9 @@ A workflow's steps and triggers are separate documents that other workflows can 
 
 Trigger and step documents used only by `trigger-user` workflows, or by no workflow, are not restricted beyond the collection's access control.
 
-**Deleting a document in use is refused.** A trigger or step document that a workflow references, in its stored version or in an unpublished draft, cannot be deleted through the admin panel, REST, GraphQL or a Local API call with `overrideAccess: false`: the request fails with status 409 and a message that names the workflows. Take the document out of those workflows first. Trusted code (the Local API with its default `overrideAccess: true`) can still delete it; a deleted trigger stops the workflow from firing, and a deleted step document makes the workflow fail when it is triggered.
+**Deleting a document in use is refused.** A trigger or step document that a workflow references, in its stored version or in an unpublished draft, cannot be deleted through the admin panel, REST, GraphQL or a Local API call with `overrideAccess: false`: the request fails with status 409 and a message that names the workflows. Take the document out of those workflows first.
+
+Trusted code (the Local API with its default `overrideAccess: true`) can still delete it; a deleted trigger stops the workflow from firing, and a deleted step document makes the workflow fail when it is triggered.
 
 ## The trigger document
 
@@ -101,7 +125,9 @@ A hook hands the plugin its documents with every field, whoever made the request
 
 ### What this costs
 
-The cost is paid every time a hook reaches such a workflow, before its trigger's condition is evaluated (so also when the condition then turns out false): one query to load the user, one call of the read access function and of the field read access functions of each collection that can appear in the trigger document, and one query per collection with a query constraint. Access functions that query the database are therefore queried on every such event. `author` is the default for workflows built in the admin panel, so this is the default cost of a hook-triggered workflow built there. Workflows that run as `system`, and manual, webhook and scheduled triggers, cost nothing extra.
+The cost is paid every time a hook reaches such a workflow, before its trigger's condition is evaluated (so also when the condition then turns out false): one query to load the user, one call of the read access function and of the field read access functions of each collection that can appear in the trigger document, and one query per collection with a query constraint. Access functions that query the database are therefore queried on every such event.
+
+`author` is the default for workflows built in the admin panel, so this is the default cost of a hook-triggered workflow built there. Workflows that run as `system`, and manual, webhook and scheduled triggers, cost nothing extra.
 
 ## Queued and retried runs
 

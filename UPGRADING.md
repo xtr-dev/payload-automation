@@ -6,7 +6,7 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
-## Unreleased
+## 0.13.0
 
 The next release is 0.13.0. A caret range does not reach it: for a 0.x version npm and pnpm read `^0.11.0` as "0.11.x only" and `^0.12.0` as "0.12.x only". To get the changes below, raise the range in your `package.json` to `^0.13.0` yourself.
 
@@ -22,7 +22,9 @@ What you see on a Node.js outside the range: npm prints `npm warn EBADENGINE Uns
 
 What to do: move the project to a Node.js release in the range. If you cannot yet, stay on 0.12.0, the last version that declares the old range.
 
-For an older Payload this is stricter than Payload's own requirement. The plugin still accepts `payload` `^3.79.1`. Payload 3.79.1 to 3.90 declare `^18.20.2 || >=20.9.0`, 3.91 declares `>=20.18.1`, and 3.92 and 3.93 declare `^22.23.4 || >=24.22.1`. A project on Payload 3.79.1 to 3.93 and on Node.js 20 satisfies Payload but not this package: it gets the engines warning from the plugin alone, and with `engine-strict` the install fails. The peer range was left as it is on purpose, so such a project gets no unmet-peer warning for Payload. The plugin's tests run on Payload 3.96.0 only; 3.79.1 to 3.95 are accepted and not tested.
+For an older Payload this is stricter than Payload's own requirement. The plugin still accepts `payload` `^3.79.1`. Payload 3.79.1 to 3.90 declare `^18.20.2 || >=20.9.0`, 3.91 declares `>=20.18.1`, and 3.92 and 3.93 declare `^22.23.4 || >=24.22.1`.
+
+A project on Payload 3.79.1 to 3.93 and on Node.js 20 satisfies Payload but not this package: it gets the engines warning from the plugin alone, and with `engine-strict` the install fails. The peer range was left as it is on purpose, so such a project gets no unmet-peer warning for Payload. The plugin's tests run on Payload 3.96.0 only; 3.79.1 to 3.95 are accepted and not tested.
 
 No schema change.
 
@@ -30,7 +32,9 @@ No schema change.
 
 **Breaking for code that duplicates a workflow with `payload.duplicate`:** the copy no longer references the original's step and trigger documents, it is disabled, and it does not run as `system`.
 
-**Duplicate** on a seeded workflow failed with `400 The following field is invalid: runAs` for every user without the `runAs.allowSystem` permission, because the copy asked for `system`. For a user with that permission it made a copy that ran as `system`. A second duplicate of a workflow with a slug failed on the unique `slug`, because both copies got the same one. And a copy referenced the same step and trigger documents as its original, so one event ran both workflows, and the steps of a copy of a read-only workflow could not be edited.
+**Duplicate** on a seeded workflow failed with `400 The following field is invalid: runAs` for every user without the `runAs.allowSystem` permission, because the copy asked for `system`. For a user with that permission it made a copy that ran as `system`. A second duplicate of a workflow with a slug failed on the unique `slug`, because both copies got the same one.
+
+A copy also referenced the same step and trigger documents as its original, so one event ran both workflows, and the steps of a copy of a read-only workflow could not be edited.
 
 A duplicate is now a workflow of its own, in the admin panel, through REST and GraphQL and with `payload.duplicate`:
 
@@ -72,7 +76,9 @@ Saving a trigger document that breaks one of these rules used to answer `500 Som
 
 A step document without a `type` is refused the same way, by the field's own `required` rule (`400`, field `type`).
 
-In the admin panel a toast says `The following field is invalid:` followed by the field's label (`Webhook Secret`, `Schedule`), and the message appears at the field. The form can only mark the field when the response still carries Payload's validation error as Payload built it, with `name: "ValidationError"` and `data.errors`. If your app returns only the `message` of an error (seen in a production build that loaded two copies of Payload), the toast is all the form shows, for these errors and for Payload's own.
+In the admin panel a toast says `The following field is invalid:` followed by the field's label (`Webhook Secret`, `Schedule`), and the message appears at the field. The form can only mark the field when the response still carries Payload's validation error as Payload built it, with `name: "ValidationError"` and `data.errors`.
+
+If your app returns only the `message` of an error (seen in a production build that loaded two copies of Payload), the toast is all the form shows, for these errors and for Payload's own.
 
 The validation errors the plugin raises for a workflow's `runAs` and for the slugs of its steps carry the field's label too: their message now reads `The following field is invalid: Run As` and `… Steps 2 > Slug`, where it used to name `runAs` and `steps.1.slug`. The `path` of each error is unchanged.
 
@@ -128,7 +134,7 @@ What changes:
 What to do:
 
 - **A step of yours relied on an empty `id` to fall back to `where`:** give the two cases a step each, and a `condition` on both. A step without an `id` reads or deletes by `where` as before.
-- **You test relationship values with `$type(…) = "object"`:** nothing. The expression gives the same result. `$id(value)` is the shorter form, see [Relationship fields](./README.md#relationship-fields).
+- **You test relationship values with `$type(…) = "object"`:** nothing. The expression gives the same result. `$id(value)` is the shorter form, see [Relationship fields](./docs/expressions.md#relationship-fields).
 - **An expression of yours binds its own `$id` variable:** nothing. A variable an expression binds itself takes precedence over the new function.
 
 No schema change.
@@ -160,7 +166,7 @@ workflowsPlugin({
 
 Also new: a step that calls `triggerWorkflowById` or `triggerCustomWorkflow` with its `req` gets `status: 'skipped'` with `reason: 'loop-self'` or `'loop-depth'` when the rules refuse the start. Jobs of the task `automation-workflow-run` have a new optional input `depth`; jobs queued by an earlier version have none and count as depth 0. No schema change: a job's input is stored as JSON.
 
-Details: [Workflows that start workflows](./README.md#workflows-that-start-workflows).
+Details: [Workflows that start workflows](./docs/triggers.md#workflows-that-start-workflows).
 
 ### A trigger or step that a workflow uses cannot be deleted
 
@@ -231,7 +237,9 @@ The new `cancelWorkflowRun(payload, runId)` sets a pending or running run to `ca
 
 ### A step input expression that fails now fails the step
 
-**Breaking.** A step input wrapped in `{{ }}` whose expression did not parse, failed while it ran, or took longer than 5 seconds used to be handed to the step as its own text, braces included: the step ran with it (an email sent to the address `{{trigger.doc.email}}`) and the run was stored as `completed`. The step now fails before its task runs, with the error `The expression in input "<path>" could not be evaluated: <reason>`. Its retry policy does not apply; the workflow's `errorHandling` does, so under `stop` (the default) and `retry` the run ends as `failed`.
+**Breaking.** A step input wrapped in `{{ }}` whose expression did not parse, failed while it ran, or took longer than 5 seconds used to be handed to the step as its own text, braces included: the step ran with it (an email sent to the address `{{trigger.doc.email}}`) and the run was stored as `completed`. The step now fails before its task runs, with the error `The expression in input "<path>" could not be evaluated: <reason>`.
+
+Its retry policy does not apply; the workflow's `errorHandling` does, so under `stop` (the default) and `retry` the run ends as `failed`.
 
 An expression that evaluates to nothing (a field that is not there) is not a failure, as before: the key is left out.
 
@@ -265,7 +273,9 @@ No schema change.
 
 The variable had no effect on what the plugin logged through Payload's logger: every line followed the level of Payload's logger, which is `info` unless you changed it. It now does what the README says, for every way a workflow starts, hooks and webhooks included.
 
-What you notice: without the variable the level is `warn`, so the plugin's `info` lines (`Starting workflow execution`, `Step completed successfully`, `Seeded workflow: …` and the like) are no longer written. Set `PAYLOAD_AUTOMATION_LOG_LEVEL=info` to get them back, or `debug` for more; `debug` and `trace` now work without lowering the level of Payload's logger. A value that is not a log level counts as `warn`, with a warning at startup. Lines that a step's task handler writes itself (the HTTP step's `HTTP request completed`) still follow Payload's logger.
+What you notice: without the variable the level is `warn`, so the plugin's `info` lines (`Starting workflow execution`, `Step completed successfully`, `Seeded workflow: …` and the like) are no longer written. Set `PAYLOAD_AUTOMATION_LOG_LEVEL=info` to get them back, or `debug` for more; `debug` and `trace` now work without lowering the level of Payload's logger.
+
+A value that is not a log level counts as `warn`, with a warning at startup. Lines that a step's task handler writes itself (the HTTP step's `HTTP request completed`) still follow Payload's logger.
 
 ### Seeded workflows are stored as published
 
@@ -277,13 +287,15 @@ A `seedWorkflows` entry with a `collection-hook` or `global-hook` trigger on a s
 
 ### The stored `context` of a run holds each step under its name as well
 
-In `workflow-runs.context.steps`, the entry under a step's name (when that differs from its slug) was the text `[Circular Reference]`. It is now the same entry as under the slug, so the record matches what expressions could read. The same holds for any other object that appears twice in what a run stores (`triggerData`, `context`, `inputs`): each occurrence is stored in full, and the placeholder is only left for an object that contains itself. Runs stored earlier are not changed. Run records grow by the size of the repeated entries.
+In `workflow-runs.context.steps`, the entry under a step's name (when that differs from its slug) was the text `[Circular Reference]`. It is now the same entry as under the slug, so the record matches what expressions could read.
+
+The same holds for any other object that appears twice in what a run stores (`triggerData`, `context`, `inputs`): each occurrence is stored in full, and the placeholder is only left for an object that contains itself. Runs stored earlier are not changed. Run records grow by the size of the repeated entries.
 
 ## 0.9.0
 
 ### Step types are registered whatever your `jobs` config looks like
 
-A Payload config with a `jobs` key but no `tasks` array (only `autoRun`, say) used to leave all of the plugin's step types unregistered, and every step failed with `The following field is invalid: Task Slug`. The plugin now adds its tasks to any `jobs` config and keeps your other settings. Nothing to do; a `tasks: []` you added as a workaround can stay or go.
+A Payload config with a `jobs` key but no `tasks` array (for example only `autoRun`) used to leave all of the plugin's step types unregistered, and every step failed with `The following field is invalid: Task Slug`. The plugin now adds its tasks to any `jobs` config and keeps your other settings. Nothing to do; a `tasks: []` you added as a workaround can stay or go.
 
 ### The HTTP step fails on a 4xx or 5xx response
 
@@ -321,7 +333,9 @@ Also different, because the step now makes its requests with `node:http` instead
 
 ### Credentials are replaced by `[redacted]` in stored runs
 
-Runs and step jobs used to store the input of every step as resolved, including bearer tokens and `Authorization` headers. They now store the text `[redacted]` in place of `token`, `password` and `headerValue` inside `authentication`, of credential headers inside `headers`, of an `Authorization` key anywhere, and of the password in a URL. This holds for every step type. The request is sent with the real values. No schema change.
+Runs and step jobs used to store the input of every step as resolved, including bearer tokens and `Authorization` headers. They now store the text `[redacted]` in place of `token`, `password` and `headerValue` inside `authentication`, of credential headers inside `headers`, of an `Authorization` key anywhere, and of the password in a URL.
+
+This holds for every step type. The request is sent with the real values. No schema change.
 
 What you can notice:
 
@@ -405,7 +419,9 @@ Code that reads `runId`, or the returned run of `retryWorkflowRun`, right after 
 
 ### Workflows triggered inside a transaction run after the commit
 
-Hosts on Postgres, on a MongoDB replica set, or on SQLite with `transactionOptions`: a workflow triggered from a collection or global hook starts when the triggering operation's transaction has committed, and not at all when it is rolled back ([#77](https://github.com/xtr-dev/payload-automation/issues/77); see [Hooks and database transactions](./docs/transactions.md#hooks-and-database-transactions)). Up to 0.6.1 such workflows failed at their first step on Postgres; on MongoDB with transactions they ran inside the hook, so steps could act on a change that was later rolled back, and a workflow on a `before*` hook ran before the change was written. No schema change.
+Hosts on Postgres, on a MongoDB replica set, or on SQLite with `transactionOptions`: a workflow triggered from a collection or global hook starts when the triggering operation's transaction has committed, and not at all when it is rolled back ([#77](https://github.com/xtr-dev/payload-automation/issues/77); see [Hooks and database transactions](./docs/transactions.md#hooks-and-database-transactions)).
+
+Up to 0.6.1 such workflows failed at their first step on Postgres; on MongoDB with transactions they ran inside the hook, so steps could act on a change that was later rolled back, and a workflow on a `before*` hook ran before the change was written. No schema change.
 
 ### The `position` field on workflow steps was removed
 

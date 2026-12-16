@@ -2,6 +2,28 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.13.0](https://github.com/xtr-dev/payload-automation/compare/v0.12.0...v0.13.0) - 2026-12-14
+
+### Breaking
+- require Node.js ^22.23.5, ^24.22.3 or >=26.13.1 ([#133](https://github.com/xtr-dev/payload-automation/issues/133)) ([dc693b6](https://github.com/xtr-dev/payload-automation/commit/dc693b67117ff618011536a5b17cbfc66ea6e88a))
+- a duplicated workflow gets its own steps and triggers and starts disabled ([#122](https://github.com/xtr-dev/payload-automation/issues/122)) ([8f64930](https://github.com/xtr-dev/payload-automation/commit/8f64930e0e6484ce051b10bee062fb18f5a48de0))
+- a duplicated workflow no longer copies system, the author or the read-only flag ([#119](https://github.com/xtr-dev/payload-automation/issues/119)) ([d5543d3](https://github.com/xtr-dev/payload-automation/commit/d5543d336d4098b4fa42d31783968b07f5d8c136))
+
+### Fixes
+- **deps:** require jsonata 2.2.1, the first version without the known advisories ([#132](https://github.com/xtr-dev/payload-automation/issues/132)) ([d239259](https://github.com/xtr-dev/payload-automation/commit/d2392599367ac28323415669eb59f7785feda4f2))
+- draw $uuid() and the suffix of a duplicate from the system's random source ([#131](https://github.com/xtr-dev/payload-automation/issues/131)) ([57fa222](https://github.com/xtr-dev/payload-automation/commit/57fa2223838affc0d82fa9e61ff833dbc46d3677))
+- enable the Webhook Secret input and answer trigger and step validation failures with 400 ([#118](https://github.com/xtr-dev/payload-automation/issues/118)) ([3da903f](https://github.com/xtr-dev/payload-automation/commit/3da903f8365324750be8f1dd91a875d84b70996d))
+
+### Other
+- name the 0.13.0 section in the upgrade guide ([#138](https://github.com/xtr-dev/payload-automation/issues/138)) ([f0ef09a](https://github.com/xtr-dev/payload-automation/commit/f0ef09a84ed12991574b4536e3272c0e5868d37d))
+- **deps-dev:** Bump vitest from 4.1.12 to 5.1.2 ([#127](https://github.com/xtr-dev/payload-automation/issues/127)) ([1bd7bde](https://github.com/xtr-dev/payload-automation/commit/1bd7bde8e2adb9a62cdd49ef5f2b93f51c2fa8bb))
+- **deps-dev:** Bump the development group across 1 directory with 7 updates ([#134](https://github.com/xtr-dev/payload-automation/issues/134)) ([55849eb](https://github.com/xtr-dev/payload-automation/commit/55849eb5d3f34a357102ff1d7c8a572a253c97be))
+- **deps:** Bump the actions group with 3 updates ([#124](https://github.com/xtr-dev/payload-automation/issues/124)) ([820e9c9](https://github.com/xtr-dev/payload-automation/commit/820e9c90a74eba2cd5241de14f69f58cf3ba5be8))
+- **deps:** clear the open Dependabot alerts on development dependencies ([#130](https://github.com/xtr-dev/payload-automation/issues/130)) ([c0ad495](https://github.com/xtr-dev/payload-automation/commit/c0ad4954096da197b983938b5f32540c7294accc))
+- limit the PR workflow's token permissions and add a Dependabot configuration ([#123](https://github.com/xtr-dev/payload-automation/issues/123)) ([331282a](https://github.com/xtr-dev/payload-automation/commit/331282a271f9079e12faf89a4ee979756e5cca62))
+- upgrade vitest to 4 so a slow CI run no longer fails on a worker RPC timeout ([#116](https://github.com/xtr-dev/payload-automation/issues/116)) ([3933e13](https://github.com/xtr-dev/payload-automation/commit/3933e130f75a1b9f69e595bf0a3d6bf6e4df8f22))
+- a dependent step with its own condition still runs after its dependency failed ([#117](https://github.com/xtr-dev/payload-automation/issues/117)) ([8935da3](https://github.com/xtr-dev/payload-automation/commit/8935da3badd3ba1842aad683707eecd67392de01))
+
 ## [0.12.0](https://github.com/xtr-dev/payload-automation/compare/v0.11.0...v0.12.0) - 2026-12-13
 
 ### Breaking
