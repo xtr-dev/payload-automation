@@ -1,4 +1,4 @@
-import type { CollectionConfig } from 'payload'
+import type { CollectionConfig, PayloadRequest } from 'payload'
 
 import { ValidationError } from 'payload'
 
@@ -10,8 +10,6 @@ import {
   copyStepsAndTriggersOfDuplicate,
   copyToken,
   noteWorkflowDuplicate,
-  WEBHOOK_SECRET_OPTIONAL_CONTEXT_KEY,
-  withContextFlag,
 } from './duplicate-workflow.js'
 import { createWorkflowRunAsFields } from './run-as-fields.js'
 import { fieldErrorLabel } from '../utils/field-label.js'
@@ -338,83 +336,17 @@ export const createWorkflowCollection = (
       ],
       beforeOperation: [noteWorkflowDuplicate],
       afterChange: [
-        // Update usage counts for triggers and steps. Every call passes
-        // `req` so it joins the transaction that is saving the workflow: a
-        // count on another connection would not see this workflow yet, and
-        // on SQLite a second connection waits forever for the lock the open
-        // transaction holds.
-        //
-        // The trigger writes are marked as ones that need no webhook secret.
-        // A webhook trigger can be without one (the copy made by a
-        // duplicate, a document older than the secret), and the collection
-        // refuses to save such a trigger. A refused write here would do more
-        // harm than a stale count: Payload rolls back the transaction of the
-        // request when an operation in it fails, and with it the workflow
-        // that is being saved.
+        // Recount every trigger and step this workflow uses now or used
+        // before this save, so one that was removed from it is lowered too.
+        async ({ doc, previousDoc, req }) => {
+          await recountUsage(req, [doc, previousDoc])
+          return doc
+        },
+      ],
+      afterDelete: [
+        // The deleted workflow no longer uses its triggers and steps.
         async ({ doc, req }) => {
-          const payload = req.payload
-
-          // Update trigger usage counts
-          if (doc.triggers && Array.isArray(doc.triggers)) {
-            for (const triggerId of doc.triggers) {
-              const id = typeof triggerId === 'object' ? triggerId.id : triggerId
-              if (id) {
-                try {
-                  // Count workflows using this trigger
-                  const count = await payload.count({
-                    collection: 'workflows',
-                    req,
-                    where: {
-                      triggers: { contains: id },
-                    },
-                  })
-                  await withContextFlag(req, WEBHOOK_SECRET_OPTIONAL_CONTEXT_KEY, () =>
-                    payload.update({
-                      collection: 'automation-triggers',
-                      id,
-                      data: { usageCount: count.totalDocs },
-                      req,
-                    })
-                  )
-                } catch {
-                  // Ignore errors - trigger might have been deleted
-                }
-              }
-            }
-          }
-
-          // Update step usage counts
-          if (doc.steps && Array.isArray(doc.steps)) {
-            const stepIds = new Set<string>()
-            for (const workflowStep of doc.steps) {
-              const stepId = typeof workflowStep.step === 'object'
-                ? workflowStep.step.id
-                : workflowStep.step
-              if (stepId) stepIds.add(stepId)
-            }
-
-            for (const stepId of stepIds) {
-              try {
-                // Count workflows using this step
-                const count = await payload.count({
-                  collection: 'workflows',
-                  req,
-                  where: {
-                    'steps.step': { equals: stepId },
-                  },
-                })
-                await payload.update({
-                  collection: 'automation-steps',
-                  id: stepId,
-                  data: { usageCount: count.totalDocs },
-                  req,
-                })
-              } catch {
-                // Ignore errors - step might have been deleted
-              }
-            }
-          }
-
+          await recountUsage(req, [doc])
           return doc
         },
       ],
@@ -425,5 +357,67 @@ export const createWorkflowCollection = (
       },
       maxPerDoc: 10,
     },
+  }
+}
+
+type Relation = { id?: number | string } | number | string | null | undefined
+
+const relationId = (value: Relation): number | string | undefined =>
+  typeof value === 'object' && value !== null ? value.id : (value ?? undefined)
+
+/**
+ * Write `usageCount` (the number of workflows that use it) on each trigger and
+ * step that one of `workflows` refers to.
+ *
+ * Every call passes `req`, so the counts and writes join the transaction that
+ * is saving or deleting the workflow: a count on another connection would not
+ * see that change yet, and on SQLite a second connection waits forever for the
+ * lock the open transaction holds.
+ *
+ * The count is written with `payload.db.updateOne`, so no hook, validation or
+ * access check of the trigger and step collections runs. Through
+ * `payload.update` any refusal there (a webhook trigger without a secret, a
+ * host hook or validation) made Payload roll back the transaction of the
+ * request, and with it the workflow that was being saved, while the save still
+ * answered with success. A count is bookkeeping and must not do that, so a
+ * failed write is also ignored.
+ */
+async function recountUsage(
+  req: PayloadRequest,
+  workflows: Array<{ steps?: unknown; triggers?: unknown } | null | undefined>,
+): Promise<void> {
+  const payload = req.payload
+  const triggerIds = new Set<number | string>()
+  const stepIds = new Set<number | string>()
+  for (const workflow of workflows) {
+    for (const trigger of Array.isArray(workflow?.triggers) ? (workflow.triggers as Relation[]) : []) {
+      const id = relationId(trigger)
+      if (id !== undefined) {triggerIds.add(id)}
+    }
+    for (const entry of Array.isArray(workflow?.steps) ? (workflow.steps as Array<{ step?: Relation }>) : []) {
+      const id = relationId(entry?.step)
+      if (id !== undefined) {stepIds.add(id)}
+    }
+  }
+
+  const write = async (
+    collection: 'automation-steps' | 'automation-triggers',
+    id: number | string,
+    where: Record<string, unknown>,
+  ) => {
+    try {
+      const count = await payload.count({ collection: 'workflows', req, where: where as never })
+      await payload.db.updateOne({ collection, data: { usageCount: count.totalDocs }, id, req })
+    } catch {
+      // The trigger or step may have been deleted; the count is not worth
+      // failing the save or delete of the workflow for.
+    }
+  }
+
+  for (const id of triggerIds) {
+    await write('automation-triggers', id, { triggers: { contains: id } })
+  }
+  for (const id of stepIds) {
+    await write('automation-steps', id, { 'steps.step': { equals: id } })
   }
 }
