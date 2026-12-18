@@ -10,15 +10,30 @@ const loggerState = getSharedState<{ current: null | Payload['logger'] }>('logge
   current: null,
 }))
 
+// What PAYLOAD_AUTOMATION_LOG_LEVEL may hold: Pino's levels, from most to
+// least verbose, plus `silent` to write nothing.
+const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']
+
+// The level the plugin logs at without a (valid) PAYLOAD_AUTOMATION_LOG_LEVEL.
+const DEFAULT_LOG_LEVEL = 'warn'
+
 /**
- * Get the configured log level from environment variables
- * Supports: PAYLOAD_AUTOMATION_LOG_LEVEL for unified control
- * Or separate: PAYLOAD_AUTOMATION_CONFIG_LOG_LEVEL and PAYLOAD_AUTOMATION_LOG_LEVEL
+ * The level of the config-time logger. PAYLOAD_AUTOMATION_CONFIG_LOG_LEVEL is
+ * an older variable that sets only this logger; it is still read first so
+ * hosts that set it keep their output. Any value that is not a level counts
+ * as the default, the same as for the run-time logger.
  */
 function getConfigLogLevel(): string {
-  return process.env.PAYLOAD_AUTOMATION_CONFIG_LOG_LEVEL || 
-         process.env.PAYLOAD_AUTOMATION_LOG_LEVEL || 
-         'warn' // Default to warn level for production
+  const configured = process.env.PAYLOAD_AUTOMATION_CONFIG_LOG_LEVEL ||
+                     process.env.PAYLOAD_AUTOMATION_LOG_LEVEL ||
+                     DEFAULT_LOG_LEVEL
+  return LOG_LEVELS.includes(configured) ? configured : DEFAULT_LOG_LEVEL
+}
+
+// Whether a line at `lineLevel` is written when the logger is at `loggerLevel`:
+// the line must be at least as severe. `silent` is past every line level.
+function writes(lineLevel: string, loggerLevel: string): boolean {
+  return LOG_LEVELS.indexOf(lineLevel) >= LOG_LEVELS.indexOf(loggerLevel)
 }
 
 /**
@@ -27,23 +42,19 @@ function getConfigLogLevel(): string {
  */
 const configLogger = {
   debug: <T>(message: string, ...args: T[]) => {
-    const level = getConfigLogLevel()
-    if (level === 'silent' || (level !== 'debug' && level !== 'trace')) {return}
+    if (!writes('debug', getConfigLogLevel())) {return}
     console.debug(`[payload-automation] ${message}`, ...args)
   },
   error: <T>(message: string, ...args: T[]) => {
-    const level = getConfigLogLevel()
-    if (level === 'silent') {return}
+    if (!writes('error', getConfigLogLevel())) {return}
     console.error(`[payload-automation] ${message}`, ...args)
   },
   info: <T>(message: string, ...args: T[]) => {
-    const level = getConfigLogLevel()
-    if (level === 'silent' || level === 'error' || level === 'warn') {return}
+    if (!writes('info', getConfigLogLevel())) {return}
     console.info(`[payload-automation] ${message}`, ...args)
   },
   warn: <T>(message: string, ...args: T[]) => {
-    const level = getConfigLogLevel()
-    if (level === 'silent' || level === 'error') {return}
+    if (!writes('warn', getConfigLogLevel())) {return}
     console.warn(`[payload-automation] ${message}`, ...args)
   }
 }
@@ -54,13 +65,6 @@ const configLogger = {
 export function getConfigLogger() {
   return configLogger
 }
-
-// What PAYLOAD_AUTOMATION_LOG_LEVEL may hold: Pino's levels, plus `silent`
-// to write nothing.
-const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']
-
-// The level the plugin logs at without a (valid) PAYLOAD_AUTOMATION_LOG_LEVEL.
-const DEFAULT_LOG_LEVEL = 'warn'
 
 /**
  * Initialize the plugin logger using Payload's Pino instance.
