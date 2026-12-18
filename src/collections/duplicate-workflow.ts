@@ -59,7 +59,7 @@ export const copyToken = (): string =>
  * back as it was afterwards. The hooks of the operation `write` starts read
  * the flag from the same request.
  */
-export const withContextFlag = async <T>(req: PayloadRequest, key: string, write: () => Promise<T>): Promise<T> => {
+const withContextFlag = async <T>(req: PayloadRequest, key: string, write: () => Promise<T>): Promise<T> => {
   const context = (req.context ??= {})
   const had = Object.prototype.hasOwnProperty.call(context, key)
   const previous = context[key]
