@@ -2,6 +2,26 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.14.0](https://github.com/xtr-dev/payload-automation/compare/v0.13.0...v0.14.0) - 2026-12-18
+
+### Features
+- read cron schedules with croner 11 ([#145](https://github.com/xtr-dev/payload-automation/issues/145)) ([8d005b0](https://github.com/xtr-dev/payload-automation/commit/8d005b095f32cb8acffa0ffd097f1303b23ccbb4))
+
+### Fixes
+- usage-count writes no longer roll back a workflow save; counts drop on delete and removal ([#148](https://github.com/xtr-dev/payload-automation/issues/148)) ([feb9593](https://github.com/xtr-dev/payload-automation/commit/feb95931a578a3eb1e458a281d20786e57abc324))
+- config-time logger honours fatal and unknown levels ([#147](https://github.com/xtr-dev/payload-automation/issues/147)) ([caf23dd](https://github.com/xtr-dev/payload-automation/commit/caf23dd6d30c555cf2f68da1629cbd7ba1d1bdff))
+
+### Other
+- package description, engines.pnpm, lint ignores, payload-tx ^0.3.0 ([#146](https://github.com/xtr-dev/payload-automation/issues/146)) ([3a0511d](https://github.com/xtr-dev/payload-automation/commit/3a0511def1c94278ba7186fe38a64e916bc83dcd))
+- **deps-dev:** Bump mongodb-memory-server from 10.1.4 to 12.0.0 ([#137](https://github.com/xtr-dev/payload-automation/issues/137)) ([dbff303](https://github.com/xtr-dev/payload-automation/commit/dbff3033394e76d12c4d5c1fe65fba703e5954cc))
+- **deps-dev:** Bump cross-env from 7.0.3 to 10.1.0 ([#135](https://github.com/xtr-dev/payload-automation/issues/135)) ([79eac3a](https://github.com/xtr-dev/payload-automation/commit/79eac3aee0a80980f1c4206ef17d8cc52e04aa66))
+- pin the upgrade test to the v1 tag of the shared workflows ([#144](https://github.com/xtr-dev/payload-automation/issues/144)) ([1e22a97](https://github.com/xtr-dev/payload-automation/commit/1e22a979145f2cb14e5dcf91486e3a96d3188042))
+- run the shared upgrade test ([#143](https://github.com/xtr-dev/payload-automation/issues/143)) ([f417761](https://github.com/xtr-dev/payload-automation/commit/f4177612e85db6ae30676b9606c7d69506cbaea4))
+- **deps-dev:** force mongodb 7.10.0 and bson 7.3.4 in the dev tree ([#142](https://github.com/xtr-dev/payload-automation/issues/142)) ([3afd51d](https://github.com/xtr-dev/payload-automation/commit/3afd51d9055206b17f66e2ab7324a8b2f8510e24))
+- plainer wording in a few sentences ([#141](https://github.com/xtr-dev/payload-automation/issues/141)) ([7bb1499](https://github.com/xtr-dev/payload-automation/commit/7bb149973904d016da80483fdb6b661a0c0875ce))
+- plainer wording, shorter paragraphs, no contractions ([#140](https://github.com/xtr-dev/payload-automation/issues/140)) ([d478a39](https://github.com/xtr-dev/payload-automation/commit/d478a3900a49043c8daa6cc60070a9ceeab4a202))
+- link the Kiln live demo ([#139](https://github.com/xtr-dev/payload-automation/issues/139)) ([1a5f69c](https://github.com/xtr-dev/payload-automation/commit/1a5f69ca1e1490f09859871bc07da8a31af83385))
+
 ## [0.13.0](https://github.com/xtr-dev/payload-automation/compare/v0.12.0...v0.13.0) - 2026-12-14
 
 ### Breaking

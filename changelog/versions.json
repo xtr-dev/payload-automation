@@ -3,6 +3,128 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "0.14.0",
+      "date": "2026-12-18",
+      "commit": "feb9593",
+      "breaking": false,
+      "groups": {
+        "features": [
+          {
+            "type": "feat",
+            "scope": null,
+            "description": "read cron schedules with croner 11 (#145)",
+            "commit": "8d005b0",
+            "hash": "8d005b095f32cb8acffa0ffd097f1303b23ccbb4",
+            "breaking": false,
+            "notes": []
+          }
+        ],
+        "fixes": [
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "usage-count writes no longer roll back a workflow save; counts drop on delete and removal (#148)",
+            "commit": "feb9593",
+            "hash": "feb95931a578a3eb1e458a281d20786e57abc324",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "fix",
+            "scope": null,
+            "description": "config-time logger honours fatal and unknown levels (#147)",
+            "commit": "caf23dd",
+            "hash": "caf23dd6d30c555cf2f68da1629cbd7ba1d1bdff",
+            "breaking": false,
+            "notes": []
+          }
+        ],
+        "other": [
+          {
+            "type": "chore",
+            "scope": null,
+            "description": "package description, engines.pnpm, lint ignores, payload-tx ^0.3.0 (#146)",
+            "commit": "3a0511d",
+            "hash": "3a0511def1c94278ba7186fe38a64e916bc83dcd",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "build",
+            "scope": "deps-dev",
+            "description": "Bump mongodb-memory-server from 10.1.4 to 12.0.0 (#137)",
+            "commit": "dbff303",
+            "hash": "dbff3033394e76d12c4d5c1fe65fba703e5954cc",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "build",
+            "scope": "deps-dev",
+            "description": "Bump cross-env from 7.0.3 to 10.1.0 (#135)",
+            "commit": "79eac3a",
+            "hash": "79eac3aee0a80980f1c4206ef17d8cc52e04aa66",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "ci",
+            "scope": null,
+            "description": "pin the upgrade test to the v1 tag of the shared workflows (#144)",
+            "commit": "1e22a97",
+            "hash": "1e22a979145f2cb14e5dcf91486e3a96d3188042",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "test",
+            "scope": null,
+            "description": "run the shared upgrade test (#143)",
+            "commit": "f417761",
+            "hash": "f4177612e85db6ae30676b9606c7d69506cbaea4",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "build",
+            "scope": "deps-dev",
+            "description": "force mongodb 7.10.0 and bson 7.3.4 in the dev tree (#142)",
+            "commit": "3afd51d",
+            "hash": "3afd51d9055206b17f66e2ab7324a8b2f8510e24",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "plainer wording in a few sentences (#141)",
+            "commit": "7bb1499",
+            "hash": "7bb149973904d016da80483fdb6b661a0c0875ce",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "plainer wording, shorter paragraphs, no contractions (#140)",
+            "commit": "d478a39",
+            "hash": "d478a3900a49043c8daa6cc60070a9ceeab4a202",
+            "breaking": false,
+            "notes": []
+          },
+          {
+            "type": "docs",
+            "scope": null,
+            "description": "link the Kiln live demo (#139)",
+            "commit": "1a5f69c",
+            "hash": "1a5f69ca1e1490f09859871bc07da8a31af83385",
+            "breaking": false,
+            "notes": []
+          }
+        ]
+      }
+    },
+    {
       "version": "0.13.0",
       "date": "2026-12-14",
       "commit": "f0ef09a",
@@ -754,45 +876,6 @@
             "description": "end a run as failed when the write recording the failure is rejected (#72)",
             "commit": "96ebea4",
             "hash": "96ebea47a549e9aa4e2aa87f72143586a44ad322",
-            "breaking": false,
-            "notes": []
-          }
-        ]
-      }
-    },
-    {
-      "version": "0.6.0",
-      "date": "2026-11-28",
-      "commit": "e2e9a34",
-      "breaking": false,
-      "groups": {
-        "features": [
-          {
-            "type": "feat",
-            "scope": "runs",
-            "description": "add discardRunWhen to keep idle runs out of the run history (#71)",
-            "commit": "e2e9a34",
-            "hash": "e2e9a345306676f9df6f0b6fc6ed69ab085942ce",
-            "breaking": false,
-            "notes": []
-          },
-          {
-            "type": "feat",
-            "scope": "seed",
-            "description": "declare retry, error handling and timeout settings in seedWorkflows (#70)",
-            "commit": "d64b446",
-            "hash": "d64b4466e5285a88d869b15fbbb2653c724fd78e",
-            "breaking": false,
-            "notes": []
-          }
-        ],
-        "fixes": [
-          {
-            "type": "fix",
-            "scope": "core",
-            "description": "keep step outputs when Payload is initialised from Next instrumentation.ts (#69)",
-            "commit": "2c031e2",
-            "hash": "2c031e28e2f6eedd514d60c577d994aa77340fd4",
             "breaking": false,
             "notes": []
           }

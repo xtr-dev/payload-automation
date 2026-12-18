@@ -1,6 +1,6 @@
 {
   "name": "@xtr-dev/payload-automation",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Workflow automation for Payload CMS: workflows with triggers (collection and global hooks, cron schedules, webhooks) and steps, edited as documents, with every run stored",
   "license": "MIT",
   "author": "xtr.dev",
