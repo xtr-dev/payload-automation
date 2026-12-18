@@ -444,8 +444,9 @@ export type WorkflowsPluginConfig<
     }
 
     /**
-     * Logging configuration.
-     * Set to true to enable debug logging.
+     * Log each step's job and its result. Setting it lowers the plugin's
+     * log level to `info`; a more verbose `PAYLOAD_AUTOMATION_LOG_LEVEL`
+     * (`debug` or `trace`) is kept.
      */
     debug?: boolean
 }
