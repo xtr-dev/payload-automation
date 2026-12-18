@@ -28,6 +28,9 @@ export default [
     // against the plugin as a package. They are in no TypeScript project, so the typed
     // rules cannot parse them.
     { ignores: ['upgrade-test/**'] },
+    // Build output and the Next.js cache of the dev app are generated code. Linting them
+    // makes `pnpm lint` run for many minutes after a build, and they are not source.
+    { ignores: ['dist/**', 'dev/.next/**'] },
     ...payloadEsLintConfig.map(config => {
         if (!config.rules) return config
         return {
