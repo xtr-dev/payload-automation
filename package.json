@@ -1,7 +1,7 @@
 {
   "name": "@xtr-dev/payload-automation",
   "version": "0.13.0",
-  "description": "PayloadCMS Automation Plugin - Comprehensive workflow automation system with visual workflow building, execution tracking, and step types",
+  "description": "Workflow automation for Payload CMS: workflows with triggers (collection and global hooks, cron schedules, webhooks) and steps, edited as documents, with every run stored",
   "license": "MIT",
   "author": "xtr.dev",
   "repository": {
@@ -92,8 +92,7 @@
     }
   },
   "engines": {
-    "node": "^22.23.5 || ^24.22.3 || >=26.13.1",
-    "pnpm": "^9 || ^10"
+    "node": "^22.23.5 || ^24.22.3 || >=26.13.1"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -114,7 +113,7 @@
   "registry": "https://registry.npmjs.org/",
   "packageManager": "pnpm@10.12.4+sha512.5ea8b0deed94ed68691c9bad4c955492705c5eeb8a87ef86bc62c74a26b037b08ff9570f108b2e4dbd1dd1a9186fea925e527f141c648e85af45631074680184",
   "dependencies": {
-    "@xtr-dev/payload-tx": "^0.2.0",
+    "@xtr-dev/payload-tx": "^0.3.0",
     "croner": "^11.2.0",
     "jsonata": "^2.2.1"
   }
