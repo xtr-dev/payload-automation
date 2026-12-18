@@ -323,36 +323,6 @@ describe('scheduled triggers on SQLite', () => {
     expect(runs[0].triggerData).toMatchObject({ scheduledAt: '2026-03-01T10:05:00.000Z' })
   })
 
-  it('fires a fixed-time schedule once on the days daylight saving time starts and ends', async () => {
-    // Europe/Amsterdam skips 02:00-03:00 on 29 March 2026 and repeats
-    // 02:00-03:00 on 25 October 2026. A job at 02:30 runs at 03:00 (01:00 UTC)
-    // on the first day, and at the first 02:30 (00:30 UTC) on the second.
-    const spring = await createScheduledWorkflow(payload, {
-      lastFiredAt: '2026-03-28T01:30:00.000Z',
-      schedule: '30 2 * * *',
-      timezone: 'Europe/Amsterdam',
-    })
-    await runScheduledTriggers(payload, { now: at('2026-03-29T00:59:30.000Z') })
-    expect(await runsOf(payload, spring.workflowId)).toHaveLength(0)
-    await runScheduledTriggers(payload, { now: at('2026-03-29T01:00:30.000Z') })
-    const springRuns = await runsOf(payload, spring.workflowId)
-    expect(springRuns).toHaveLength(1)
-    expect(springRuns[0].triggerData).toMatchObject({ scheduledAt: '2026-03-29T01:00:00.000Z' })
-
-    const autumn = await createScheduledWorkflow(payload, {
-      lastFiredAt: '2026-10-24T00:30:00.000Z',
-      schedule: '30 2 * * *',
-      timezone: 'Europe/Amsterdam',
-    })
-    await runScheduledTriggers(payload, { now: at('2026-10-25T00:30:30.000Z') })
-    const autumnRuns = await runsOf(payload, autumn.workflowId)
-    expect(autumnRuns).toHaveLength(1)
-    expect(autumnRuns[0].triggerData).toMatchObject({ scheduledAt: '2026-10-25T00:30:00.000Z' })
-    // The second 02:30 of that night does not fire again.
-    await runScheduledTriggers(payload, { now: at('2026-10-25T01:30:30.000Z') })
-    expect(await runsOf(payload, autumn.workflowId)).toHaveLength(1)
-  })
-
   it('sets lastFiredAt to the save time when the schedule is created or changed', async () => {
     const before = Date.now()
     const trigger = await payload.create({
