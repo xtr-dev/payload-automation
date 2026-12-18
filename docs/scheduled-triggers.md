@@ -2,7 +2,7 @@
 
 How to make scheduled (cron) triggers fire, and exactly when they do. The terms *workflow*, *trigger document*, *run* and *job* are defined under [Concepts](./concepts.md).
 
-A trigger document of type **Scheduled (Cron)** runs its workflows on a cron expression (the `schedule` field, for example `0 9 * * *`; a leading seconds field is optional) in the trigger's `timezone` (an IANA name such as `Europe/Amsterdam`; empty means the server's timezone). Invalid expressions and timezones are rejected on save.
+A trigger document of type **Scheduled (Cron)** runs its workflows on a cron expression (the `schedule` field, for example `0 9 * * *`; a leading seconds field is optional) in the trigger's `timezone` (an IANA name such as `Europe/Amsterdam`; empty means the server's timezone). Invalid expressions and timezones are rejected on save. Expressions are read by [croner](https://github.com/Hexagon/croner) 11 with its `sloppyRanges` option, so a step with a numeric start such as `5/10` is accepted.
 
 ## What has to run
 

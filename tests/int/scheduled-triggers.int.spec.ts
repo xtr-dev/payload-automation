@@ -308,6 +308,21 @@ describe('scheduled triggers on SQLite', () => {
     })
   })
 
+  it('accepts and fires a step with a numeric start, such as 5/10, that croner 9 accepted', async () => {
+    // croner 10 and later refuse `5/10` unless `sloppyRanges` is set. Triggers
+    // saved under croner 9 can hold such an expression, so the plugin parses
+    // with that option both on save and when it fires.
+    const { workflowId } = await createScheduledWorkflow(payload, {
+      lastFiredAt: '2026-03-01T10:00:00.000Z',
+      schedule: '5/10 * * * *',
+    })
+
+    await runScheduledTriggers(payload, { now: at('2026-03-01T10:05:30.000Z') })
+    const runs = await runsOf(payload, workflowId)
+    expect(runs).toHaveLength(1)
+    expect(runs[0].triggerData).toMatchObject({ scheduledAt: '2026-03-01T10:05:00.000Z' })
+  })
+
   it('sets lastFiredAt to the save time when the schedule is created or changed', async () => {
     const before = Date.now()
     const trigger = await payload.create({

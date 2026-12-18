@@ -6,6 +6,31 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
+## Unreleased
+
+### Scheduled triggers use croner 11
+
+The plugin reads cron expressions with [croner](https://github.com/Hexagon/croner). The dependency moved from `^9.1.0` to `^11.2.0`. Most expressions run exactly as before. The differences are below.
+
+No schema change, and nothing to do unless one of these cases describes a trigger of yours.
+
+**Steps with a numeric start keep working.** croner 10 refuses steps such as `5/10` or `/10` by default. The plugin turns on croner's `sloppyRanges` option, so these expressions are still accepted on save and still fire. `5/10 * * * *` runs at minute 5, 15, 25 and so on, as before.
+
+**`?` is now a plain wildcard.** croner 9 replaced `?` with the current value of that field each time it read the expression. The plugin reads the expression on every tick, so a schedule with `?` fired at unpredictable times. Now `0 ? * * *` runs every hour, and `0 0 ? * MON` runs every Monday. If you used `?` to mean something else, replace it with a fixed value.
+
+**Day fields that start with `*` count as unrestricted.** `0 12 *,1 * MON` ran every day and now runs on Mondays only. `0 12 L,* * MON` ran on Mondays only and now runs every day.
+
+**`SUN-SUN` means Sunday only.** It ran every day before.
+
+**Daylight saving time changes.** This only matters for a trigger whose timezone (or the server timezone, when the trigger has none) moves its clocks. Times below are for Europe/Amsterdam, where 02:00 to 03:00 is skipped in spring and repeated in autumn.
+
+- A fixed-time schedule, such as `30 2 * * *`, in the skipped hour now runs at the first time after the gap (03:00). It ran at 03:30 before.
+- A fixed-time schedule in the repeated hour now runs once, at the first 02:30. It ran at the second 02:30 before.
+- A schedule with a wildcard or step in the minutes or hours, such as `*/30 2 * * *`, no longer runs in the skipped hour. Before, it ran at 03:00 and 03:30 instead.
+- Such a schedule now runs in both copies of the repeated hour. Before, it ran in the second copy only, so an hourly `0 * * * *` skipped one run that night.
+
+If a cron expression is refused by croner 11 after the upgrade, the trigger does not fire. Your host still starts. Every tick logs the warning `Skipping scheduled trigger with an invalid cron expression` with the trigger ID and the expression, and saving the trigger shows the error in the admin panel. None of the cases above leads to this.
+
 ## 0.13.0
 
 The next release is 0.13.0. A caret range does not reach it: for a 0.x version npm and pnpm read `^0.11.0` as "0.11.x only" and `^0.12.0` as "0.12.x only". To get the changes below, raise the range in your `package.json` to `^0.13.0` yourself.

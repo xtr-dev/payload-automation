@@ -21,8 +21,8 @@ importers:
         specifier: ^0.2.0
         version: 0.2.2(@payloadcms/db-mongodb@3.96.0(payload@3.96.0(graphql@16.15.0)(typescript@5.9.3)))(@payloadcms/db-postgres@3.96.0(@libsql/client@0.14.0)(payload@3.96.0(graphql@16.15.0)(typescript@5.9.3)))(@payloadcms/db-sqlite@3.96.0(@types/pg@8.20.0)(payload@3.96.0(graphql@16.15.0)(typescript@5.9.3))(pg@8.20.0))(mongodb-memory-server@12.0.0(bare-buffer@3.7.4))(payload@3.96.0(graphql@16.15.0)(typescript@5.9.3))
       croner:
-        specifier: ^9.1.0
-        version: 9.1.0
+        specifier: ^11.2.0
+        version: 11.2.0
       jsonata:
         specifier: ^2.2.1
         version: 2.3.3
@@ -2524,8 +2524,8 @@ packages:
     resolution: {integrity: sha512-ixNtAJndqh173VQ4KodSdJEI6nuioBWI0V1ITNKhZZsO0pEMoDxz539T4FTTbSZ/xIOSuDnzxLVRqBVSvPNE2g==}
     engines: {node: '>=18.0'}
 
-  croner@9.1.0:
-    resolution: {integrity: sha512-p9nwwR4qyT5W996vBZhdvBCnMhicY5ytZkR4D1Xj0wuTDEiMnjwR57Q3RXYY/s0EpX6Ay3vgIcfaR+ewGHsi+g==}
+  croner@11.2.0:
+    resolution: {integrity: sha512-+Aq6/3KuXdJLKVS7sjykUMyqgfIOogCJwcaqhB/6QU/toTrOnEWNhr5EPblhms5Wx+rlOr63N9m7al6lQR0NrQ==}
     engines: {node: '>=18.0'}
 
   cross-env@10.1.0:
@@ -7626,7 +7626,7 @@ snapshots:
 
   croner@10.0.1: {}
 
-  croner@9.1.0: {}
+  croner@11.2.0: {}
 
   cross-env@10.1.0:
     dependencies:
