@@ -21,7 +21,7 @@ The options of `workflowsPlugin()`.
 | `runAs.allowSystem` | `({ req }) => boolean \| Promise<boolean>` | nobody | Who may save a workflow that runs as `system` through the admin panel, REST or GraphQL |
 | `triggerCacheTTL` | `number` (ms) | `60000` | How long the list of hook triggers is cached; `0` queries on every hook call |
 | `httpStep.allowInternalAddresses` | `boolean \| string[]` | `false` | Internal addresses the HTTP step may call: IP addresses, CIDR ranges and host names, or `true` for all. See [Security](./security.md) |
-| `debug` | `boolean` | `false` | Log each step's job and its result at info level. The lines are written only when `PAYLOAD_AUTOMATION_LOG_LEVEL` is `info`, `debug` or `trace` |
+| `debug` | `boolean` | `false` | Log each step's job and its result at info level. Sets the plugin's log level to `info`, so these lines and the plugin's other info lines are written. A more verbose `PAYLOAD_AUTOMATION_LOG_LEVEL` (`debug` or `trace`) is kept |
 | `redactFields` | `{ collections?, globals?, hiddenFields?, hideFromExpressions? }` | none | Denylist-only alias of `fieldPolicy`; see [UPGRADING.md](https://github.com/xtr-dev/payload-automation/blob/main/UPGRADING.md#fieldpolicy-replaces-redactfields) |
 
 The plugin's own log lines follow the environment variable `PAYLOAD_AUTOMATION_LOG_LEVEL`: `silent`, `fatal`, `error`, `warn` (default), `info`, `debug` or `trace`. The level of Payload's own logger does not change them, and any other value counts as `warn`. Lines a step's task handler writes itself, such as those of the HTTP step, follow Payload's logger.

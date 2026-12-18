@@ -1,6 +1,7 @@
 import type { Payload } from 'payload'
 
 import { getSharedState } from '../core/shared-state.js'
+import { getPluginConfig } from './get-plugin-config.js'
 
 // The most recently initialised plugin logger. Shared between all copies of
 // the plugin in the process (see shared-state.ts): the plugin's onInit runs
@@ -66,6 +67,16 @@ export function getConfigLogger() {
   return configLogger
 }
 
+// Whether the host set the `debug` plugin option. A Payload instance built
+// without this plugin's config has no option to read.
+function isDebugEnabled(payload: Payload): boolean {
+  try {
+    return getPluginConfig(payload).debug === true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Initialize the plugin logger using Payload's Pino instance.
  * This creates a child logger with plugin identification, whose level is
@@ -78,7 +89,11 @@ function initializeLogger(payload: Payload): Payload['logger'] {
                      DEFAULT_LOG_LEVEL
   // Pino throws on a level it does not know, which would stop Payload from
   // starting over a typo in an environment variable.
-  const level = LOG_LEVELS.includes(configured) ? configured : DEFAULT_LOG_LEVEL
+  const valid = LOG_LEVELS.includes(configured) ? configured : DEFAULT_LOG_LEVEL
+  // The `debug` plugin option logs each step's job and result at info, so it
+  // lowers the plugin logger to info. A more verbose level from the
+  // environment variable is kept.
+  const level = isDebugEnabled(payload) && writes(valid, 'info') ? 'info' : valid
 
   // The level is an option of the child (second argument). Passed among the
   // bindings (first argument) Pino ignores it and the child logs at its
@@ -87,7 +102,7 @@ function initializeLogger(payload: Payload): Payload['logger'] {
     { plugin: '@xtr-dev/payload-automation' },
     { level }
   )
-  if (level !== configured) {
+  if (valid !== configured) {
     loggerState.current.warn(
       `PAYLOAD_AUTOMATION_LOG_LEVEL is "${configured}", which is not a log level (${LOG_LEVELS.join(', ')}). Logging at "${DEFAULT_LOG_LEVEL}".`
     )
