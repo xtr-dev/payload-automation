@@ -29,7 +29,9 @@ export default buildConfig({
 
 With the default settings you need no `jobs` configuration and no job runner: steps run inside the request that triggered them. If your config has a `jobs` key of its own (for example for `autoRun`), the plugin adds its tasks to it and keeps your settings; a `tasks` array is not needed.
 
-**3. Create the database tables** (Postgres and SQLite; MongoDB needs nothing). The plugin adds four collections, and four fields on `payload-jobs`, the collection of Payload's job queue. Run `pnpm payload migrate:create automation`, then `pnpm payload migrate`. In development with schema push (the default of the SQL adapters outside production) Payload creates the tables on the next start and you can skip both.
+**3. Create the database tables** (Postgres and SQLite; MongoDB needs nothing). The plugin adds four collections, and four fields on `payload-jobs`, the collection of Payload's job queue.
+
+Run `pnpm payload migrate:create automation`, then `pnpm payload migrate`. In development with schema push (the default of the SQL adapters outside production) Payload creates the tables on the next start and you can skip both.
 
 Then run `pnpm payload generate:importmap`, because the admin panel loads four components from the plugin, and `pnpm payload generate:types` if you use generated types.
 

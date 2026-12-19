@@ -29,7 +29,9 @@ curl -X POST https://your-app.example/api/automation/webhooks/order-paid \
 
 - Responses: `404` for a path no trigger has, `401` without a valid secret, `200` with one entry per enabled, published workflow (`triggered`, `skipped` when the trigger's condition is false, or `failed` with an `error`). With inline execution the response is sent after all steps have finished.
 - Expressions see the JSON body as `trigger.body` (`trigger.doc` holds the same value) and the query string as `trigger.query`. Request headers are not available.
-- Only a SHA-256 hash of the secret is stored. It is never shown again; enter a new one to rotate it. The admin panel masks the secret while you type it. Use a long random value (`openssl rand -hex 32`). In `seedWorkflows`, the secret is `parameters.webhookSecret` and the path `parameters.webhookPath`.
+- Only a SHA-256 hash of the secret is stored. It is never shown again; enter a new one to rotate it.
+
+  The admin panel masks the secret while you type it. Use a long random value (`openssl rand -hex 32`). In `seedWorkflows`, the secret is `parameters.webhookSecret` and the path `parameters.webhookPath`.
 
 ## Workflows that start workflows
 

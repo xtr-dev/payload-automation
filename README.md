@@ -15,7 +15,7 @@ Workflow automation for [Payload CMS](https://payloadcms.com) 3. A workflow is a
 
 <p align="center"><img src="https://raw.githubusercontent.com/xtr-dev/payload-automation/main/.github/assets/screenshots/workflow-edit.png" width="820" alt="The edit form of a workflow in the Payload admin panel: its name, the trigger Post Published, and three steps, of which the second is open and depends on the step write-audit."></p>
 
-It is for projects that would otherwise write a separate hook for each such automation. It is not a visual flow builder (workflows are edited as Payload forms and JSON), it has no loops or branching beyond per-step conditions and dependencies, and it is no replacement for a hook that must change or reject the operation: a workflow cannot do either.
+It is for projects that would otherwise write a separate hook for each such automation.
 
 ```typescript
 import { workflowsPlugin, SendEmailStepTask } from '@xtr-dev/payload-automation/server'
@@ -31,17 +31,19 @@ workflowsPlugin({
 
 > **v0.x**: minor versions may contain breaking changes until 1.0. See [UPGRADING.md](https://github.com/xtr-dev/payload-automation/blob/main/UPGRADING.md).
 
-## Live demo
-
-[Kiln](https://kiln.xtr.dev/) is a demo site for a made-up ceramics studio, built on Payload with this plugin and five other xtr-dev plugins. It runs seven workflows: they write paid bookings and shop orders to a studio log, page a technician when a kiln temperature webhook reports 1250 °C or more, mail the admins a report every morning at 07:00 and cancel shop orders left unpaid for 30 minutes.
-
-The studio log and a button that starts the digest workflow are on [/showcase#automation](https://kiln.xtr.dev/showcase#automation), and the run history is on [/showcase/automation](https://kiln.xtr.dev/showcase/automation). The workflows are defined in [`src/seed/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/seed/automation.ts) and the plugin is configured in [`src/plugins/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/plugins/automation.ts).
-
 ## Installation
 
 ```bash
 pnpm add @xtr-dev/payload-automation
 ```
+
+### Requirements
+
+- Payload `^3.79.1`, with `react` `^19.0.0` and (for the admin panel) `@payloadcms/ui` `^3.79.1`. The plugin does not depend on Next.js itself.
+- Node.js `^22.23.5`, `^24.22.3` or `>=26.13.1`: Node.js 22 from 22.23.5, Node.js 24 from 24.22.3, or 26.13.1 and newer. This is what Payload 3.94 to 3.96 need, and it is stricter than what Payload 3.79.1 to 3.93 need themselves: a project on such a Payload and on Node.js 20 satisfies Payload, and still gets an engines warning from the plugin on install (an error with `engine-strict`).
+- The plugin's tests run on Payload 3.96.0 only. Payload 3.79.1 to 3.95 are accepted by the peer range and not tested.
+- Any Payload database adapter: MongoDB, Postgres (no extension needed) or SQLite. On a database without transactions a workflow can run for an operation that fails afterwards; see [Transactions](https://github.com/xtr-dev/payload-automation/blob/main/docs/triggers.md#transactions).
+- No environment variables are required.
 
 ## Quick start
 
@@ -121,13 +123,18 @@ The full manual is at **[plugins.xtr.dev/automation](https://plugins.xtr.dev/aut
 
 All xtr-dev plugins are listed on [plugins.xtr.dev](https://plugins.xtr.dev/).
 
-## Requirements
+## Live demo
 
-- Payload `^3.79.1`, with `react` `^19.0.0` and (for the admin panel) `@payloadcms/ui` `^3.79.1`. The plugin does not depend on Next.js itself.
-- Node.js `^22.23.5`, `^24.22.3` or `>=26.13.1`: Node.js 22 from 22.23.5, Node.js 24 from 24.22.3, or 26.13.1 and newer. This is what Payload 3.94 to 3.96 need, and it is stricter than what Payload 3.79.1 to 3.93 need themselves: a project on such a Payload and on Node.js 20 satisfies Payload, and still gets an engines warning from the plugin on install (an error with `engine-strict`).
-- The plugin's tests run on Payload 3.96.0 only. Payload 3.79.1 to 3.95 are accepted by the peer range and not tested.
-- Any Payload database adapter: MongoDB, Postgres (no extension needed) or SQLite. On a database without transactions a workflow can run for an operation that fails afterwards; see [Transactions](https://github.com/xtr-dev/payload-automation/blob/main/docs/triggers.md#transactions).
-- No environment variables are required.
+[Kiln](https://kiln.xtr.dev/) is a demo site for a made-up ceramics studio, built on Payload with this plugin and five other xtr-dev plugins. It runs seven workflows: they write paid bookings and shop orders to a studio log, page a technician when a kiln temperature webhook reports 1250 °C or more, mail the admins a report every morning at 07:00 and cancel shop orders left unpaid for 30 minutes.
+
+The studio log and a button that starts the digest workflow are on [/showcase#automation](https://kiln.xtr.dev/showcase#automation), and the run history is on [/showcase/automation](https://kiln.xtr.dev/showcase/automation). The workflows are defined in [`src/seed/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/seed/automation.ts) and the plugin is configured in [`src/plugins/automation.ts`](https://github.com/xtr-dev/payload-showcase/blob/main/src/plugins/automation.ts).
+
+## Limits
+
+- It is not a visual flow builder. Workflows are edited as Payload forms and JSON.
+- It has no loops, and no branching beyond per-step conditions and dependencies.
+- It does not replace a hook that must change or reject the operation. A workflow can do neither.
+- More limits and known problems are listed in [Limits and troubleshooting](https://github.com/xtr-dev/payload-automation/blob/main/docs/troubleshooting.md).
 
 ## Upgrading
 
