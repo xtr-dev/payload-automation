@@ -2,6 +2,16 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.14.1](https://github.com/xtr-dev/payload-automation/compare/v0.14.0...v0.14.1) - 2026-12-19
+
+### Fixes
+- make debug: true lower the plugin logger to info ([#149](https://github.com/xtr-dev/payload-automation/issues/149)) ([2005395](https://github.com/xtr-dev/payload-automation/commit/20053953145873568ead64750ed9d3fff39f9309))
+
+### Other
+- fix examples found in the docs review ([#152](https://github.com/xtr-dev/payload-automation/issues/152)) ([8a8c008](https://github.com/xtr-dev/payload-automation/commit/8a8c00876ca8e8ecd951b0c09813175e7fe9142b))
+- apply the documentation style ([#151](https://github.com/xtr-dev/payload-automation/issues/151)) ([862f8dc](https://github.com/xtr-dev/payload-automation/commit/862f8dc44436b3113dbdfa60ac1a04dd030be077))
+- link the shared documentation style rule ([#150](https://github.com/xtr-dev/payload-automation/issues/150)) ([54e62ae](https://github.com/xtr-dev/payload-automation/commit/54e62ae420616ab99a7429ea2317ba6d10a54596))
+
 ## [0.14.0](https://github.com/xtr-dev/payload-automation/compare/v0.13.0...v0.14.0) - 2026-12-18
 
 ### Features
