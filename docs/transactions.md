@@ -12,9 +12,11 @@ Payload runs collection and global hooks inside the database transaction of the 
 
 | Database | Transactions |
 |---|---|
-| Postgres | Always. |
+| Postgres | Yes, unless the adapter is given `transactionOptions: false`. |
 | MongoDB | Only when the server is a replica set and the connection URL names it (`?replicaSet=rs0`). |
 | SQLite | Only when the adapter is given `transactionOptions`. |
+
+On Postgres before Payload 3.95.0, a `COMMIT` that fails can go unnoticed: the operation reports success although its writes were rolled back, and the waiting workflows run. The [table in the payload-tx README](https://github.com/xtr-dev/payload-tx#what-you-get-per-database) has the details per database and adapter setting.
 
 Hooks of read operations run without a transaction on every database.
 
@@ -73,18 +75,48 @@ Workflow steps that run in parallel do not share a database transaction. Every s
 
 ## Calls from code inside a transaction
 
-`triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun` and `runScheduledTriggers` accept a `req`. When that `req` is part of an open database transaction, for example the `req` of a collection hook on Postgres, the steps cannot run before the call returns: every step is a Payload job, and Payload's job runner cannot use a job that an open transaction has written. The workflow then starts when the transaction has committed, and the call resolves right away to a deferred result:
+`triggerWorkflowById`, `triggerCustomWorkflow`, `retryWorkflowRun` and `runScheduledTriggers` accept a `req`. When that `req` is part of an open database transaction, for example the `req` of a collection hook on Postgres, the steps cannot run before the call returns: every step is a Payload job, and Payload's job runner cannot use a job that an open transaction has written. The workflow then starts when the transaction has committed, and the call resolves right away to a deferred result, `{ deferred: true, ..., completion }`.
+
+**Do not await `completion` before the transaction has ended.** It settles only after the commit or the rollback. Inside a hook, the operation that owns the transaction commits after your hook returns, so a hook that awaits `completion` never finishes.
+
+In a hook, start the workflow and return without awaiting `completion`. The operation that fired the hook commits, and its commit waits for the run, so `payload.create()` or the REST request still returns after the last step:
 
 ```typescript
+import type { CollectionAfterChangeHook } from 'payload'
+
 import { triggerWorkflowById } from '@xtr-dev/payload-automation/server'
 
-// `payload` is your Payload instance, `workflowId` the id of a workflow with a
-// manual trigger, and `req` a request inside an open transaction.
-const result = await triggerWorkflowById(payload, workflowId, 'manual', { source: 'import' }, req)
-// { deferred: true, status: 'triggered', runId: '', workflowId, workflowName, completion }
+// `workflowId` is the id of a workflow with a manual trigger.
+export const startImportWorkflow: CollectionAfterChangeHook = async ({ doc, req }) => {
+  // Pass the hook's `req`, so that the workflow waits for this operation's commit.
+  await triggerWorkflowById(req.payload, workflowId, 'manual', { postId: doc.id }, req)
+  // Not awaited: `completion` settles after the commit, which happens after this hook returns.
+  return doc
+}
+```
+
+When your own code opens the transaction, it owns the commit. Await `completion` only after the commit:
+
+```typescript
+import { commitTransaction, createLocalReq, initTransaction, killTransaction } from 'payload'
+
+import { triggerWorkflowById } from '@xtr-dev/payload-automation/server'
+
+// `payload` is your Payload instance and `workflowId` the id of a workflow with a manual trigger.
+const req = await createLocalReq({}, payload)
+await initTransaction(req)
+let result: Awaited<ReturnType<typeof triggerWorkflowById>>
+try {
+  const post = await payload.create({ collection: 'posts', data: {}, req })
+  result = await triggerWorkflowById(payload, workflowId, 'manual', { postId: post.id }, req)
+  // { deferred: true, status: 'triggered', runId: '', workflowId, workflowName, completion }
+  await commitTransaction(req)
+} catch (error) {
+  await killTransaction(req)
+  throw error
+}
 
 if (result.deferred) {
-  // After the transaction has ended:
   const outcome = await result.completion
   // null: the transaction was rolled back, no run was started or stored.
   // Otherwise the usual result, with the real runId and status 'triggered' or 'failed'.
@@ -104,7 +136,6 @@ Rules that hold for all four:
 
 - On a deferred result `status: 'triggered'` only says the workflow was accepted, and `runId` (or `id`) is an empty string because no run exists yet. Use `completion` for the outcome.
 - Whether the workflow is a draft is checked, and a trigger's `condition` evaluated, when the call is made, not after the commit. A workflow that is kept from starting gets a result with `status: 'skipped'`, which is not deferred and has no `completion`.
-- Do not await `completion` before the transaction has ended: it only settles after the commit or rollback. In a hook, the operation that owns the transaction commits after your hook returns, so awaiting it inside the hook never finishes.
 - The commit itself waits for the run (`payload.db.commitTransaction`, or the operation that owns the transaction), so the operation still returns after the last step.
 - `completion` rejects only where the direct call would have thrown after its checks: when the run could not be created. You can ignore the promise; a rejection is logged and never becomes an unhandled rejection.
 - The checks that throw (unknown workflow, no trigger of that type, disabled workflow, a run that is still in progress) still throw from the call itself.
