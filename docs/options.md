@@ -26,4 +26,6 @@ The options of `workflowsPlugin()`.
 
 The plugin's own log lines follow the environment variable `PAYLOAD_AUTOMATION_LOG_LEVEL`: `silent`, `fatal`, `error`, `warn` (default), `info`, `debug` or `trace`. The level of Payload's own logger does not change them, and any other value counts as `warn`. Lines a step's task handler writes itself, such as those of the HTTP step, follow Payload's logger.
 
-Two older variables still work. `PAYLOAD_AUTOMATION_CONFIG_LOG_LEVEL` sets the level of the lines written while the plugin builds the Payload config, such as the warning about an unknown hook. When it is set, it wins over `PAYLOAD_AUTOMATION_LOG_LEVEL` for those lines. `PAYLOAD_AUTOMATION_LOGGING` is read in place of `PAYLOAD_AUTOMATION_LOG_LEVEL` when that is not set. Both take the same values.
+Two older variables still work. `PAYLOAD_AUTOMATION_CONFIG_LOG_LEVEL` sets the level of the lines written while the plugin builds the Payload config, such as the warning about an unknown hook.
+
+When it is set, it wins over `PAYLOAD_AUTOMATION_LOG_LEVEL` for those lines. `PAYLOAD_AUTOMATION_LOGGING` is read in place of `PAYLOAD_AUTOMATION_LOG_LEVEL` when that is not set. Both take the same values.
