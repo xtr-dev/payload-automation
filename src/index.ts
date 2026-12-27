@@ -4,9 +4,7 @@
 export type {
   ExecutionContext,
   PayloadWorkflow as Workflow,
-  ResolvedStep,
-  StepResult,
-  WorkflowJobMeta
+  StepResult
 } from './core/workflow-executor.js'
 
 // The shapes triggerCustomWorkflow actually accepts and returns, re-exported
