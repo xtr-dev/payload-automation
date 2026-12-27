@@ -2,6 +2,11 @@
 
 Release notes from before this changelog was generated (up to v0.0.39) are in [changelog/HISTORY.md](changelog/HISTORY.md).
 
+## [0.15.0](https://github.com/xtr-dev/payload-automation/compare/v0.14.1...v0.15.0) - 2026-12-27
+
+### Breaking
+- drop internal type exports and template leftovers ([#154](https://github.com/xtr-dev/payload-automation/issues/154)) ([6a16684](https://github.com/xtr-dev/payload-automation/commit/6a166848b6cef20a899a800dcc6b0f0541b46511))
+
 ## [0.14.1](https://github.com/xtr-dev/payload-automation/compare/v0.14.0...v0.14.1) - 2026-12-19
 
 ### Fixes
