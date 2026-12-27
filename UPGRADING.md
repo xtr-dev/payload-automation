@@ -6,6 +6,18 @@ Until 1.0, minor versions (0.x) can contain breaking changes.
 
 A schema change needs a migration on Postgres and SQLite: run `payload migrate:create`, review the file, then `payload migrate`. In development with schema push, Payload applies the change on the next start. MongoDB needs nothing unless an entry says so.
 
+## Unreleased
+
+### Removed type exports `ResolvedStep` and `WorkflowJobMeta`
+
+The main entry no longer exports the types `ResolvedStep` and `WorkflowJobMeta`. They describe internal state of the workflow executor and appear in no public function or option. If you imported one, define the fields you use in your own type. Use `StepResult` and `ExecutionContext`, which are still exported, for the results and context of a run.
+
+No schema change.
+
+### Published package has no source maps
+
+The package no longer contains `.js.map` files. Stack traces point at the compiled JavaScript in `dist/`, which keeps the names of the TypeScript source.
+
 ## 0.14.0
 
 ### Scheduled triggers use croner 11
